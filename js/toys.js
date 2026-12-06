@@ -37,7 +37,8 @@
   // model there; the other meshes are skipped. Harmless in the web render.
   function tag(g, proto) {
     g.children.forEach((m, i) => {
-      if (i === 0) m.userData.proto = { ...proto, local: m.matrix.elements.slice() };
+      if (i === 0)
+        m.userData.proto = { ...proto, local: m.matrix.elements.slice() };
       else m.userData.skip = true;
     });
     return g;
@@ -57,7 +58,16 @@
       o,
     );
   const pad = (w, d, color, o) =>
-    place(group(mesh(roundBox(w, 0.12, d, 0.3), mat(color, { kind: "paving" }), [0, 0, 0])), o);
+    place(
+      group(
+        mesh(
+          roundBox(w, 0.12, d, 0.3),
+          mat(color, { kind: "paving" }),
+          [0, 0, 0],
+        ),
+      ),
+      o,
+    );
 
   // Road along local x. o.state: "worn" (patches + cracks), "fresh" (dark + white dashes), "grey".
   function road(len, o) {
@@ -215,22 +225,26 @@
       mesh(sph(0.42, 16), matte(c2), [0.3, 1.55, 0.1]),
     );
     g.children.forEach((m) => m.updateMatrix());
-    tag(g, { type: "tree", grey: !!o.grey, seed: Math.round((o.p ? o.p[0] * 7 + o.p[2] * 13 : 0) * 10) });
+    tag(g, {
+      type: "tree",
+      grey: !!o.grey,
+      seed: Math.round((o.p ? o.p[0] * 7 + o.p[2] * 13 : 0) * 10),
+    });
     return place(g, o);
   }
   function lamp(o) {
     const on = o && o.on;
     const g = tag(
       group(
-      mesh(cyl(0.04, 0.05, 2.4, 8), mat(0x4b3f45), [0, 1.2, 0]),
-      mesh(roundBox(0.5, 0.1, 0.18, 0.04), mat(0x4b3f45), [0.18, 2.4, 0]),
-      mesh(
-        sph(0.09, 10),
-        on
-          ? glow(0xffe3a8)
-          : mat(0xfff1c8, { emissive: 0xffc27a, emissiveIntensity: 0.6 }),
-        [0.36, 2.33, 0],
-      ),
+        mesh(cyl(0.04, 0.05, 2.4, 8), mat(0x4b3f45), [0, 1.2, 0]),
+        mesh(roundBox(0.5, 0.1, 0.18, 0.04), mat(0x4b3f45), [0.18, 2.4, 0]),
+        mesh(
+          sph(0.09, 10),
+          on
+            ? glow(0xffe3a8)
+            : mat(0xfff1c8, { emissive: 0xffc27a, emissiveIntensity: 0.6 }),
+          [0.36, 2.33, 0],
+        ),
       ),
       { type: "lamp" },
     );
@@ -311,6 +325,13 @@
       face,
     ]);
     m.castShadow = m.receiveShadow = true;
+    // Blender swaps in the embossed coin, built in the cylinder's own space (identity local); not tag():
+    // the glow sprite must survive. Clones (plaza stacks) inherit it.
+    m.userData.proto = {
+      type: "coin",
+      r,
+      local: new THREE.Matrix4().elements.slice(),
+    };
     if (!o.flat) m.rotation.x = Math.PI / 2;
     const g = group(m);
     if (o.glow) {
@@ -381,133 +402,209 @@
       if (o.wave) a.position.y = s > 0 ? 0.85 : 0.55;
       g.add(a);
     });
+    g.children.forEach((m) => m.updateMatrix());
+    tag(g, {
+      type: "person",
+      col: body,
+      skin: o.skin || null,
+      hair: o.hair || null,
+      kid: !!o.kid,
+      wave: !!o.wave,
+      seed: personSeed++,
+    });
     const sc = o.kid ? 0.7 : 1;
     g.scale.setScalar(sc);
     return place(group(g), o);
   }
+  let personSeed = 0; // creation order is deterministic, so each figure keeps its look
+  // Playgrounds and courts are built from tagged sub-groups, one per piece with its origin at the piece's spot,
+  // so the web build-up drops each piece in on its own and Blender swaps each for its detailed model
+  // (blender/scene/assets/playground.py / court.py: their ORIGIN tables match the positions below).
+  function piece(proto, at, ...kids) {
+    const g = group(...kids);
+    g.children.forEach((m) => m.updateMatrix());
+    tag(g, proto);
+    g.position.set(at[0], at[1], at[2]);
+    return g;
+  }
+  // Child order matters: hoods.js rocks children[10] (the see-saw plank, origin at its pivot).
   function playground(o) {
-    o = o || {};
-    const g = new THREE.Group();
-    g.add(
-      mesh(
-        roundBox(5, 0.08, 4, 0.5),
-        matte(o.grey ? 0xa8a4a0 : 0x8fd0c3),
-        [0, 0, 0],
-      ),
-    );
-    // swing
-    const fr = mat(o.grey ? 0x8e8a86 : 0xf2766b);
-    [-1, 1].forEach((s) => {
-      const l = mesh(cyl(0.06, 0.06, 2, 10), fr, [-1.2 + s * 0.9, 1.0, -1]);
-      g.add(l);
-    });
-    g.add(
-      mesh(cyl(0.06, 0.06, 1.9, 10), fr, [-1.2, 2.0, -1]).rotateZ(Math.PI / 2),
-    );
-    [-0.55, 0.45].forEach((x) => {
-      g.add(
-        mesh(cyl(0.015, 0.015, 1.3, 6), mat(0x4b3f45), [
-          -1.2 + x - 0.0,
-          1.35,
-          -1,
-        ]),
-      );
-      g.add(
-        mesh(
-          roundBox(0.45, 0.06, 0.25, 0.04),
-          mat(o.grey ? 0x8e8a86 : 0xf7b955),
-          [-1.2 + x, 0.68, -1],
+    const red = mat(0xf2766b),
+      sun = mat(0xf7b955),
+      sky = mat(0x5c8fd6),
+      leaf = mat(0x6e9c78),
+      dark = mat(0x4b3f45);
+    const P = (part, at, ...kids) =>
+      piece({ type: "playground", part }, at, ...kids);
+    const rail = ([x, z, w, d]) => mesh(box(w, 0.05, d), leaf, [x, 0.5, z]);
+    const seat = (part, x, col) =>
+      P(
+        part,
+        [x, 0, -1.1],
+        mesh(roundBox(0.3, 0.06, 0.2, 0.04), col, [0, 0.55, 0]),
+        ...[-0.2, 0.2].map((cx) =>
+          mesh(cyl(0.012, 0.012, 1.35, 6), dark, [cx, 1.27, 0]),
         ),
       );
-    });
-    // slide
-    g.add(
+    const chute = mesh(roundBox(0.6, 0.08, 1.9, 0.06), sky, [0, 0.55, 1.25]);
+    chute.rotation.x = 0.55;
+    const arches = [0, 1, 2].map((k) =>
       mesh(
-        roundBox(0.9, 1.4, 0.9, 0.1),
-        mat(o.grey ? 0x9c9894 : 0xf7b955),
-        [1.4, 0, -0.8],
+        new THREE.TorusGeometry(0.72, 0.04, 6, 24, Math.PI),
+        [red, sun, sky][k],
+        [0, 0, 0],
+      ).rotateY((k * Math.PI) / 3),
+    );
+    const g = group(
+      P(
+        "pad",
+        [0, 0, 0],
+        mesh(roundBox(5, 0.1, 4, 0.5), matte(0x5cb3a8), [0, 0, 0]),
+      ),
+      P(
+        "fence",
+        [0, 0, 0],
+        ...[
+          [0, 1.92, 5, 0.04],
+          [0, -1.92, 5, 0.04],
+          [-2.42, 0, 0.04, 3.84],
+          [2.42, 0, 0.04, 3.84],
+        ].map(rail),
+      ),
+      P(
+        "swing",
+        [-1.2, 0, -1.1],
+        mesh(cyl(0.06, 0.06, 2.1, 10), red, [0, 2.02, 0]).rotateZ(Math.PI / 2),
+        ...[-1, 1].map((s) => mesh(cyl(0.055, 0.055, 2, 10), sky, [s, 1.0, 0])),
+      ),
+      seat("seat_a", -1.65, red),
+      seat("seat_b", -0.75, sun),
+      P(
+        "slide",
+        [1.55, 0, -1.0],
+        mesh(roundBox(0.9, 1.15, 0.9, 0.1), red, [0, 0, 0]),
+        mesh(cone(0.75, 0.5, 4), sun, [0, 2.25, 0]).rotateY(Math.PI / 4),
+        chute,
+      ),
+      P("climber", [0.25, 0, 0.05], ...arches),
+      P(
+        "rider",
+        [0.55, 0, 1.3],
+        mesh(sph(0.25, 12), sun, [0, 0.5, 0]),
+        mesh(cyl(0.1, 0.1, 0.3, 8), dark, [0, 0.18, 0]),
+      ),
+      P(
+        "bench",
+        [1.85, 0, 1.62],
+        mesh(roundBox(1.0, 0.06, 0.32, 0.03), wood0(), [0, 0.38, 0]),
+        mesh(roundBox(1.0, 0.28, 0.05, 0.02), wood0(), [0, 0.45, 0.17]),
+      ),
+      P(
+        "tree",
+        [0.42, 0, -1.52],
+        mesh(cyl(0.06, 0.07, 1.4, 8), mat(0x7a5236), [0, 0.7, 0]),
+        mesh(sph(0.45, 12), leaf, [0, 1.75, 0]),
+      ),
+      P(
+        "seesaw",
+        [-1.2, 0.45, 1.15],
+        mesh(roundBox(2.2, 0.06, 0.24, 0.04), leaf, [0, 0, 0]),
+      ),
+      P(
+        "seesaw_base",
+        [-1.2, 0, 1.15],
+        mesh(cyl(0.15, 0.2, 0.45, 12), dark, [0, 0.22, 0]),
       ),
     );
-    const sl = mesh(
-      roundBox(0.7, 0.08, 2.2, 0.06),
-      mat(o.grey ? 0x9c9894 : 0x5c8fd6),
-      [1.4, 0.75, 0.55],
-    );
-    sl.rotation.x = 0.55;
-    g.add(sl);
-    // seesaw
-    const ss = mesh(
-      roundBox(2.2, 0.08, 0.3, 0.04),
-      mat(o.grey ? 0x9c9894 : 0x6e9c78),
-      [-0.8, 0.45, 1.0],
-    );
-    ss.rotation.z = 0.2;
-    g.add(ss, mesh(cyl(0.15, 0.2, 0.4, 12), mat(0x4b3f45), [-0.8, 0.2, 1.0]));
     return place(g, o);
   }
-  // Sports court with lines, two hoops, optional floodlights (o.lights).
+  // Basketball court (length along x), two hoops, optional floodlights (o.lights) whose glow sprites stay
+  // direct children (hoods.js switches them on).
   function court(o) {
     o = o || {};
-    const g = new THREE.Group();
-    g.add(
-      mesh(
-        roundBox(7, 0.1, 4.4, 0.2),
-        matte(o.grey ? 0x9a9690 : 0xe0785a),
-        [0, 0, 0],
-      ),
-    );
-    g.add(
-      mesh(
-        roundBox(6.2, 0.11, 3.6, 0.1),
-        matte(o.grey ? 0x8a8680 : 0x5c8fd6),
-        [0, 0.005, 0],
-      ),
-    );
-    g.add(mesh(box(0.06, 0.12, 3.6), matte(0xffffff), [0, 0.01, 0]));
-    g.add(
-      mesh(
-        new THREE.TorusGeometry(0.6, 0.03, 6, 40),
-        matte(0xffffff),
-        [0, 0.06, 0],
-      ).rotateX(Math.PI / 2),
-    );
-    [-1, 1].forEach((s) => {
-      g.add(mesh(cyl(0.05, 0.05, 2.2, 8), mat(0x4b3f45), [s * 3.1, 1.1, 0]));
-      g.add(mesh(box(0.05, 0.6, 0.9), mat(0xffffff), [s * 3.0, 2.2, 0]));
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(0.18, 0.025, 8, 20),
-        mat(0xf2766b),
+    const dark = mat(0x4b3f45);
+    const C = (part, at, ...kids) =>
+      piece({ type: "court", part }, at, ...kids);
+    const hoop = (part, s) => {
+      const h = C(
+        part,
+        [s * 3.1, 0, 0],
+        mesh(cyl(0.06, 0.06, 2.3, 8), mat(0x33507a), [0, 1.15, 0]),
+        mesh(box(0.05, 0.6, 0.95), mat(0xffffff), [0.12, 2.2, 0]),
+        mesh(
+          new THREE.TorusGeometry(0.18, 0.02, 8, 20),
+          mat(0xf28a3c),
+          [0.33, 2.0, 0],
+        ).rotateX(Math.PI / 2),
       );
-      ring.rotation.x = Math.PI / 2;
-      ring.position.set(s * 2.8, 2.0, 0);
-      g.add(ring);
-    });
+      h.rotation.y = s > 0 ? Math.PI : 0; // backboards face the court
+      return h;
+    };
+    const g = group(
+      C(
+        "surface",
+        [0, 0, 0],
+        mesh(roundBox(7, 0.1, 4.4, 0.2), matte(0xd66e52), [0, 0, 0]),
+        mesh(roundBox(6.3, 0.11, 3.7, 0.1), matte(0x4c9473), [0, 0.005, 0]),
+        mesh(box(0.06, 0.12, 3.6), matte(0xffffff), [0, 0.01, 0]),
+        mesh(
+          new THREE.TorusGeometry(0.55, 0.03, 6, 40),
+          matte(0xffffff),
+          [0, 0.11, 0],
+        ).rotateX(Math.PI / 2),
+      ),
+      C(
+        "fence",
+        [0, 0, 0],
+        ...[
+          [0, 2.12, 6.84, 0.04],
+          [0, -2.12, 6.84, 0.04],
+          [-3.42, 0, 0.04, 4.24],
+          [3.42, 0, 0.04, 4.24],
+        ].map(([x, z, w, d]) =>
+          mesh(box(w, 0.05, d), mat(0x44805c), [x, 0.62, z]),
+        ),
+      ),
+      hoop("hoop_a", -1),
+      hoop("hoop_b", 1),
+    );
     if (o.lights)
       [
-        [-3.6, -2.4],
-        [3.6, -2.4],
-      ].forEach(([x, z]) => {
-        g.add(mesh(cyl(0.06, 0.08, 4.2, 8), mat(0x4b3f45), [x, 2.1, z]));
-        g.add(mesh(box(0.8, 0.4, 0.15), mat(0x4b3f45), [x, 4.25, z]));
-        g.add(mesh(box(0.7, 0.3, 0.05), glow(0xfff6dd), [x, 4.25, z + 0.09]));
+        ["light_a", -3.6],
+        ["light_b", 3.6],
+      ].forEach(([part, x]) => {
+        g.add(
+          piece(
+            { type: "court", part, lit: true },
+            [x, 0, -2.4],
+            mesh(cyl(0.06, 0.08, 4.2, 8), dark, [0, 2.1, 0]),
+            mesh(box(0.7, 0.6, 0.15), dark, [0, 4.4, 0]),
+            mesh(box(0.6, 0.5, 0.05), glow(0xfff6dd), [0, 4.4, 0.09]),
+          ),
+        );
         const s = glowSprite(0xffe6b0, 3.5);
-        s.position.set(x, 4.25, z + 0.3);
+        s.position.set(x, 4.4, -2.1);
         g.add(s);
       });
     return place(g, o);
   }
   function bench(o) {
     return place(
-      tag(group(
-        mesh(roundBox(1.4, 0.08, 0.4, 0.04), wood0(), [0, 0.42, 0]),
-        mesh(roundBox(1.4, 0.35, 0.06, 0.03), wood0(), [0, 0.5, -0.18]),
-        mesh(box(0.08, 0.42, 0.35), mat(0x4b3f45), [-0.55, 0.0, 0]).translateY(
-          0.21,
+      tag(
+        group(
+          mesh(roundBox(1.4, 0.08, 0.4, 0.04), wood0(), [0, 0.42, 0]),
+          mesh(roundBox(1.4, 0.35, 0.06, 0.03), wood0(), [0, 0.5, -0.18]),
+          mesh(
+            box(0.08, 0.42, 0.35),
+            mat(0x4b3f45),
+            [-0.55, 0.0, 0],
+          ).translateY(0.21),
+          mesh(box(0.08, 0.42, 0.35), mat(0x4b3f45), [0.55, 0.0, 0]).translateY(
+            0.21,
+          ),
         ),
-        mesh(box(0.08, 0.42, 0.35), mat(0x4b3f45), [0.55, 0.0, 0]).translateY(
-          0.21,
-        ),
-      ), { type: "bench" }),
+        { type: "bench" },
+      ),
       o,
     );
   }

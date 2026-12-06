@@ -16,9 +16,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import apartment  # noqa: E402
 import car  # noqa: E402
+import coin  # noqa: E402
 import street  # noqa: E402
 import hall  # noqa: E402
 import house  # noqa: E402
+import person  # noqa: E402
+import playground  # noqa: E402
+import court  # noqa: E402
 import tree  # noqa: E402
 from parts import SLOTS  # noqa: E402
 
@@ -34,12 +38,25 @@ LOOK = {
     "bark": (0.85, 0.0, 0.0),
     "stone": (0.82, 0.0, 0.0),
 }
+
+
 def dwelling(p: dict):
     """Mostly polykatoikies (dense Pavlos Melas), the odd detached house in between."""
     return (house.build if int(p.get("seed", 0)) % 5 == 4 else apartment.build)(p)
 
 
-BUILDERS = {"car": car.build, "lamp": street.lamp, "bench": street.bench, "house": dwelling, "tree": tree.build, "hall": hall.build}
+BUILDERS = {
+    "car": car.build,
+    "coin": coin.build,
+    "lamp": street.lamp,
+    "bench": street.bench,
+    "house": dwelling,
+    "tree": tree.build,
+    "hall": hall.build,
+    "person": person.build,
+    "playground": playground.build,
+    "court": court.build,
+}
 
 # three local (Y-up) ← prop space (Z-up): (x, y, z)_three = (x, z, -y)_blender
 TO_THREE = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, -1, 0, 0), (0, 0, 0, 1)))
@@ -131,6 +148,12 @@ def swap_all(scene_json: dict, objs: dict, tint) -> dict:
             continue
         b = BUILDERS[p["type"]](p)
         to_local = _local(p["local"]).inverted() @ TO_THREE
+        if hasattr(
+            b, "dress"
+        ):  # coins keep their keyed web material (grey→gold), restyled
+            b.dress(ob, to_local)
+            counts[p["type"]] = counts.get(p["type"], 0) + 1
+            continue
         old = ob.data
         ob.data = b.to_mesh(f"{p['type']}_{o['id']}", to_local)
         for m in mats:
