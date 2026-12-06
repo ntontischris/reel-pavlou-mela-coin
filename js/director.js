@@ -106,7 +106,13 @@
   });
   burst(T.CARD + 0.3, [64, 10, -6], "confetti", 160, { up: 8 });
   ["S", "P", "E"].forEach((h, i) =>
-    burst(B.goldWord + 0.5 + i * 0.25, [L.hoods[h][0], 3, L.hoods[h][2]], "confetti", 120, { up: 8, speed: 5 }),
+    burst(
+      B.goldWord + 0.5 + i * 0.25,
+      [L.hoods[h][0], 3, L.hoods[h][2]],
+      "confetti",
+      120,
+      { up: 8, speed: 5 },
+    ),
   );
 
   // Shadow frustum snapped to whole texels so edges stay put while the camera moves.
@@ -227,6 +233,11 @@
   }
 
   window.World = {
+    // for tools/export: pose the scene at t without drawing
+    scene,
+    camera,
+    lights: { sun, hemi, fill, spot },
+    pose: (t) => setup(t),
     render(t) {
       const ts = [].concat(t);
       const multi = ts.length > 1;

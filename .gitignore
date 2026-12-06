@@ -5,3 +5,8 @@ node_modules/
 __pycache__/
 *.mp4
 .env*
+
+# blender: regenerated motion export and render outputs
+blender/motion/
+*.blend
+*.blend1

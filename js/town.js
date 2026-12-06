@@ -68,7 +68,7 @@
     );
     inst(
       new THREE.BoxGeometry(1, 0.2, 1),
-      mat(0xf3d2a4),
+      mat(0xf3d2a4, { kind: "paving" }),
       blocks.length,
       (i, im) =>
         im.setMatrixAt(
@@ -85,7 +85,7 @@
         im.setMatrixAt(i, at(x, 0.1, z, 3.2, h, 3.2));
         im.setColorAt(i, C.setHex(WALLS[Math.floor(c * WALLS.length)]));
       },
-    );
+    ).userData.proto = { type: "town_house" }; // Blender: detailed model per instance
     inst(
       new THREE.ConeGeometry(2.5, 1.5, 4).translate(0, 0.75, 0),
       white,
@@ -95,7 +95,7 @@
         im.setMatrixAt(i, at(x, 0.1 + h, z, 1, 1, 1, Math.PI / 4));
         im.setColorAt(i, C.setHex(ROOFS[Math.floor(c * 7) % ROOFS.length]));
       },
-    );
+    ).userData.proto = { type: "town_roof" }; // Blender: dropped, the house model has its own roof
     inst(
       new THREE.SphereGeometry(1.3, 12, 9),
       mat(0x5f9a5c),
@@ -104,7 +104,7 @@
         const [x, z, s] = trees[i];
         im.setMatrixAt(i, at(x, 1.4 * s, z, s, s, s));
       },
-    );
+    ).userData.proto = { type: "town_tree" }; // Blender: detailed model per instance
   }
 
   // big billboard on two posts, leaning back so the overhead camera reads it

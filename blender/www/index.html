@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reel · live</title>
+<style>
+  body { margin: 0 auto; background: #1d1513; color: #fff4e2; font: 16px system-ui, sans-serif; padding: 16px; max-width: 1100px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  #st { color: #f7b955; margin-bottom: 14px; white-space: pre-wrap; }
+  video { width: 100%; max-width: 420px; border-radius: 12px; background: #000; display: none; margin-bottom: 18px; }
+  #g { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+  #g a { color: #fff4e2; text-decoration: none; font-size: 12px; }
+  #g img { width: 100%; border-radius: 8px; display: block; }
+  .none { opacity: .6; }
+</style>
+</head>
+<body>
+<h1>Το ταξίδι ενός κέρματος · Blender</h1>
+<div id="st">…</div>
+<video id="v" controls playsinline></video>
+<div id="g"></div>
+<script>
+  async function tick() {
+    try {
+      const s = await (await fetch("status.json?" + Date.now())).json();
+      document.getElementById("st").textContent = s.text || "";
+      const v = document.getElementById("v");
+      if (s.video) {
+        if (v.dataset.src !== s.video + s.stamp) { v.dataset.src = s.video + s.stamp; v.src = s.video + "?" + s.stamp; }
+        v.style.display = "block";
+      } else v.style.display = "none";
+      const g = document.getElementById("g");
+      const html = (s.stills || []).map((p) =>
+        `<a href="${p}?${s.stamp}" target="_blank"><img src="${p}?${s.stamp}" loading="lazy"><div>${p.split("/").pop()}</div></a>`).join("");
+      if (g.dataset.k !== html) { g.dataset.k = html; g.innerHTML = html || '<div class="none">Δεν υπάρχουν ακόμα στιγμιότυπα.</div>'; }
+    } catch (e) {
+      document.getElementById("st").textContent = "περιμένω…";
+    }
+  }
+  tick();
+  setInterval(tick, 4000);
+</script>
+</body>
+</html>

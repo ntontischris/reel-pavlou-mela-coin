@@ -33,6 +33,15 @@
     if (o.s) g.scale.setScalar(o.s);
     return g;
   }
+  // Blender export: the first mesh carries the prop's parameters (userData.proto) and is swapped for a detailed
+  // model there; the other meshes are skipped. Harmless in the web render.
+  function tag(g, proto) {
+    g.children.forEach((m, i) => {
+      if (i === 0) m.userData.proto = { ...proto, local: m.matrix.elements.slice() };
+      else m.userData.skip = true;
+    });
+    return g;
+  }
   const group = (...kids) => {
     const g = new THREE.Group();
     kids.forEach((k) => g.add(k));
@@ -48,7 +57,7 @@
       o,
     );
   const pad = (w, d, color, o) =>
-    place(group(mesh(roundBox(w, 0.12, d, 0.3), matte(color), [0, 0, 0])), o);
+    place(group(mesh(roundBox(w, 0.12, d, 0.3), mat(color, { kind: "paving" }), [0, 0, 0])), o);
 
   // Road along local x. o.state: "worn" (patches + cracks), "fresh" (dark + white dashes), "grey".
   function road(len, o) {
@@ -61,7 +70,7 @@
       mesh(
         box(len, 0.2, 4.4),
         st === "fresh"
-          ? mat(col, { roughness: 0.6, clearcoat: 0.25 })
+          ? mat(col, { kind: "asphalt", roughness: 0.6, clearcoat: 0.25 })
           : asphalt(col),
         [0, -0.08, 0],
       ),
@@ -101,7 +110,7 @@
         g.add(
           mesh(
             box(len, 0.16, 2.1),
-            matte(st === "grey" ? 0xbab4ae : 0xf3c9a8),
+            mat(st === "grey" ? 0xbab4ae : 0xf3c9a8, { kind: "paving" }),
             [0, 0, s * 3.57],
           ),
         );
@@ -183,6 +192,17 @@
         [0, 0, 1.31],
       ),
     );
+    g.children.forEach((m) => m.updateMatrix());
+    tag(g, {
+      type: "house",
+      w,
+      h,
+      d: 2.6,
+      col: grey ? GREY.house : o.col || HOUSE_COLS[(o.i || 0) % 6],
+      grey: !!grey,
+      lit: !!o.lit,
+      seed: o.i || 0,
+    });
     return place(g, o);
   }
   function tree(o) {
@@ -194,11 +214,14 @@
       mesh(sph(0.62, 18), matte(c), [0, 1.25, 0]),
       mesh(sph(0.42, 16), matte(c2), [0.3, 1.55, 0.1]),
     );
+    g.children.forEach((m) => m.updateMatrix());
+    tag(g, { type: "tree", grey: !!o.grey, seed: Math.round((o.p ? o.p[0] * 7 + o.p[2] * 13 : 0) * 10) });
     return place(g, o);
   }
   function lamp(o) {
     const on = o && o.on;
-    const g = group(
+    const g = tag(
+      group(
       mesh(cyl(0.04, 0.05, 2.4, 8), mat(0x4b3f45), [0, 1.2, 0]),
       mesh(roundBox(0.5, 0.1, 0.18, 0.04), mat(0x4b3f45), [0.18, 2.4, 0]),
       mesh(
@@ -208,6 +231,8 @@
           : mat(0xfff1c8, { emissive: 0xffc27a, emissiveIntensity: 0.6 }),
         [0.36, 2.33, 0],
       ),
+      ),
+      { type: "lamp" },
     );
     if (on) {
       const s = glowSprite(0xffc27a, 2.2);
@@ -237,6 +262,8 @@
     g.add(mesh(roundBox(4.8, 0.25, 2.9, 0.08), mat(0xfff4e2), [0, 2.75, 0]));
     g.add(mesh(cyl(0.03, 0.03, 1.6, 8), mat(0x4b3f45), [0, 4.3, 0]));
     g.add(mesh(box(0.7, 0.4, 0.03), mat(0x2f6fd0), [0.36, 4.85, 0]));
+    g.children.forEach((m) => m.updateMatrix());
+    tag(g, { type: "hall" });
     return place(g, o);
   }
 
@@ -471,7 +498,7 @@
   }
   function bench(o) {
     return place(
-      group(
+      tag(group(
         mesh(roundBox(1.4, 0.08, 0.4, 0.04), wood0(), [0, 0.42, 0]),
         mesh(roundBox(1.4, 0.35, 0.06, 0.03), wood0(), [0, 0.5, -0.18]),
         mesh(box(0.08, 0.42, 0.35), mat(0x4b3f45), [-0.55, 0.0, 0]).translateY(
@@ -480,7 +507,7 @@
         mesh(box(0.08, 0.42, 0.35), mat(0x4b3f45), [0.55, 0.0, 0]).translateY(
           0.21,
         ),
-      ),
+      ), { type: "bench" }),
       o,
     );
   }
@@ -574,5 +601,6 @@
     mascot,
     roller,
     street,
+    tag,
   };
 })();

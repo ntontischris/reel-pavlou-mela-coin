@@ -41,6 +41,7 @@
     wood: { roughness: 0.8 },
     grass: { roughness: 0.92 },
     asphalt: { roughness: 0.9 },
+    paving: { roughness: 0.88 },
     metal: { roughness: 0.34, metalness: 0.7 },
   };
   const _hsl = { h: 0, s: 0, l: 0 };
@@ -60,6 +61,7 @@
       const base = KINDS[kind || autoKind(c, rest)];
       const Ctor = base.clearcoat ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
       matCache[k] = new Ctor({ color: c, envMapIntensity: ENV_I, ...base, ...rest });
+      matCache[k].userData.kind = kind || autoKind(c, rest); // Blender picks surface textures by kind
     }
     return matCache[k];
   };

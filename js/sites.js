@@ -66,10 +66,13 @@
         ),
       ),
     );
-    return TY.group(
-      mesh(roundBox(1.9, 0.5, 0.95, 0.18), mat(CAR_COLS[i % 5]), [0, 0.14, 0]),
-      mesh(roundBox(1.0, 0.42, 0.85, 0.14), mat(0xfff4e2), [-0.1, 0.6, 0]),
-      ...wheels,
+    return TY.tag(
+      TY.group(
+        mesh(roundBox(1.9, 0.5, 0.95, 0.18), mat(CAR_COLS[i % 5]), [0, 0.14, 0]),
+        mesh(roundBox(1.0, 0.42, 0.85, 0.14), mat(0xfff4e2), [-0.1, 0.6, 0]),
+        ...wheels,
+      ),
+      { type: "car", seed: i },
     );
   }
   // lane: { x0, x1, z, dir, speed, phase, from } in the parent's local frame; loops, shrinking at the ends
