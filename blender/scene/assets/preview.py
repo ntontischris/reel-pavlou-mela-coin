@@ -24,7 +24,7 @@ import tint  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1 :]
 out, module, func = argv[0], argv[1], argv[2]
-params = json.loads(argv[3]) if len(argv) > 3 else {}
+params = json.loads(argv[3]) if len(argv) > 3 and argv[3].strip() else {}
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
