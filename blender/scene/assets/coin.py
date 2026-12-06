@@ -229,10 +229,10 @@ def _self_light(nt, albedo):
 def _edge_glint(nt, albedo):
     """Cartoon glints where the surface turns away: bevels, rim, reeding and the € edges catch light."""
     lw = _node(nt, "ShaderNodeLayerWeight", Blend=0.25)
-    ramp = _node(nt, "ShaderNodeMapRange", **{"From Min": 0.3, "From Max": 0.72, "To Max": 2.4})
+    ramp = _node(nt, "ShaderNodeMapRange", **{"From Min": 0.3, "From Max": 0.72, "To Max": 2.0})
     ramp.interpolation_type = "SMOOTHSTEP"
     nt.links.new(lw.outputs["Fresnel"], ramp.inputs["Value"])
-    pale = _node(nt, "ShaderNodeMix", Factor=0.6)
+    pale = _node(nt, "ShaderNodeMix", Factor=0.45)
     pale.data_type = "RGBA"
     pale.inputs[7].default_value = (1.0, 0.95, 0.75, 1.0)
     nt.links.new(albedo, pale.inputs[6])
@@ -242,7 +242,7 @@ def _edge_glint(nt, albedo):
 def _rich_gold(nt, color):
     """Warmer, more saturated and brighter yellow gold, a touch deeper in the sunken field. Hue, saturation
     and gamma leave greys neutral, so the pre-flip grey coin stays grey."""
-    hsv = _node(nt, "ShaderNodeHueSaturation", Hue=0.515, Saturation=1.35, Value=1.0)
+    hsv = _node(nt, "ShaderNodeHueSaturation", Hue=0.5, Saturation=1.3, Value=1.0)
     nt.links.new(color, hsv.inputs["Color"])
     lift = _node(nt, "ShaderNodeGamma", Gamma=0.62)
     nt.links.new(hsv.outputs[0], lift.inputs["Color"])
@@ -250,7 +250,7 @@ def _rich_gold(nt, color):
     rec.attribute_name = RECESS
     deep = _node(nt, "ShaderNodeMix")
     deep.data_type, deep.blend_type = "RGBA", "MULTIPLY"
-    deep.inputs[7].default_value = (0.62, 0.6, 0.58, 1.0)
+    deep.inputs[7].default_value = (0.7, 0.68, 0.66, 1.0)
     nt.links.new(rec.outputs["Fac"], deep.inputs["Factor"])
     nt.links.new(lift.outputs[0], deep.inputs[6])
     return deep.outputs[2]
@@ -274,7 +274,7 @@ def polish(mat: bpy.types.Material | None) -> None:
     if p is None or out is None or not p.inputs["Base Color"].links or not out.inputs["Surface"].links:
         return
     mat["coin_polished"] = 1
-    p.inputs["Metallic"].default_value = 1.0
+    p.inputs["Metallic"].default_value = 0.85  # some warm diffuse under the mirror
     p.inputs["Coat Weight"].default_value = 0.8
     p.inputs["Coat Roughness"].default_value = 0.05
     nt.links.new(_node(nt, "ShaderNodeValue").outputs[0], p.inputs["Roughness"])
