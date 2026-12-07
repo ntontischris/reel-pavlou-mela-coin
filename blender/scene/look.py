@@ -19,6 +19,8 @@ SPOT_GAIN = 900.0
 RIM_GAIN = 1.1  # camera-relative back light, follows the key's strength (off in the void act)
 RIM_COLOR = (1.0, 0.8, 0.58)
 AMBIENT_GAIN = 0.8
+NIGHT_AMBIENT = 1.5  # blue hour: extra sky ambient, so the town reads in cool blue instead of black
+NIGHT_GLOW = 5.0  # blue hour: window / lantern emission boost
 KEY_CREAM = (1.0, 0.9, 0.78)  # the web's orange key pulled towards cream: golden, not sodium
 FILL_SKY = (0.55, 0.7, 1.0)  # cool sky-blue fill: warm/cool contrast between light and shade
 FSTOP_K = 40.0  # web aperture (CoC px) → f-stop; softened after the 10s sample
@@ -156,7 +158,7 @@ def _sun_dir(light_frames: list) -> Vector:
 
 
 def world_shader(light_frames: list, mood_frames: list) -> None:
-    """Lighting = hemisphere colour (ambient); camera sees a painted sky. Both go dark in the void act."""
+    """Lighting = hemisphere colour (ambient); camera sees a painted sky, which turns blue-hour in the void acts."""
     w = bpy.data.worlds.new("World")
     bpy.context.scene.world = w
     w.use_nodes = True
@@ -191,9 +193,30 @@ def world_shader(light_frames: list, mood_frames: list) -> None:
     cols = [hex_rgb(L["hemi"]["c"]) for _, L in light_frames]
     for i in range(3):
         fcurve(act, 'nodes["Hemi"].outputs[0].default_value', i, frames, [c[i] for c in cols])
-    lit = [1 - void[f]["v"] for f in frames]
-    fcurve(act, 'nodes["BG"].inputs[1].default_value', 0, frames, [L["hemi"]["i"] * AMBIENT_GAIN * k for (_, L), k in zip(light_frames, lit)])
-    fcurve(act, 'nodes["Sky"].inputs[1].default_value', 0, frames, lit)
+    night = [void[f]["v"] for f in frames]
+    amb = [L["hemi"]["i"] * AMBIENT_GAIN * (1 + NIGHT_AMBIENT * v) for (_, L), v in zip(light_frames, night)]
+    fcurve(act, 'nodes["BG"].inputs[1].default_value', 0, frames, amb)
+    fcurve(act, 'nodes["Sky"].inputs[1].default_value', 0, frames, [1.0] * len(frames))  # grade.py: haze stays on
+    fcurve(act, 'nodes["Night"].outputs[0].default_value', 0, frames, night)
+    _night_windows(frames, night)
+
+
+def _night_windows(frames: list, night: list) -> None:
+    """Blue hour: every lit window and lamp lantern (toon glass emission = object "lit") glows brighter."""
+    mat = bpy.data.materials.get("toon_glass")
+    if mat is None:
+        return
+    nt = mat.node_tree
+    bsdf = nt.nodes["BSDF"]
+    link = next(l for l in nt.links if l.to_socket == bsdf.inputs["Emission Strength"])
+    gain = nt.nodes.new("ShaderNodeValue")
+    gain.name = "NightGlow"
+    mul = nt.nodes.new("ShaderNodeMath")
+    mul.operation = "MULTIPLY"
+    nt.links.new(link.from_socket, mul.inputs[0])
+    nt.links.new(gain.outputs[0], mul.inputs[1])
+    nt.links.new(mul.outputs[0], bsdf.inputs["Emission Strength"])
+    fcurve(action_for(nt, "NightGlow"), 'nodes["NightGlow"].outputs[0].default_value', 0, frames, [1 + NIGHT_GLOW * v for v in night])
 
 
 def render_settings(

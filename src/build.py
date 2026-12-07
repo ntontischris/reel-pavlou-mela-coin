@@ -34,6 +34,7 @@ JS = [
     "sites",
     "town",
     "hoods",
+    "paving",
     "world",
     "plaza",
     "director",

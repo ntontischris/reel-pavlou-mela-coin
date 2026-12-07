@@ -10,6 +10,7 @@
       value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()],
     },
     uRing: { value: 0 },
+    uNight: { value: 0 },
   };
 
   const VERT_HEAD = "varying vec3 vWPos;\n";
@@ -27,6 +28,7 @@
     uniform float uBand;
     uniform vec4 uRev[3];
     uniform float uRing;
+    uniform float uNight;
   `;
   const FRAG_BODY = `
     {
@@ -37,9 +39,12 @@
         float d = distance(vWPos.xz, uRev[i].xy);
         col = max(col, (1.0 - smoothstep(uRev[i].z - 4.0, uRev[i].z, d)) * step(0.01, uRev[i].z));
       }
-      float l = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-      vec3 grey = vec3(l) * vec3(0.93, 0.97, 1.05);
-      gl_FragColor.rgb = mix(grey, gl_FragColor.rgb, col);
+      // blue hour: lit windows and lamps keep their warm emissive colour inside the grey world
+      vec3 glow = totalEmissiveRadiance * uNight;
+      vec3 base = max(gl_FragColor.rgb - glow, 0.0);
+      float l = dot(base, vec3(0.299, 0.587, 0.114));
+      vec3 grey = vec3(l) * mix(vec3(0.93, 0.97, 1.05), vec3(0.6, 0.76, 1.3), uNight);
+      gl_FragColor.rgb = mix(grey, base, col) + glow;
       float ring = exp(-pow((d0 - uWave.w) / 1.4, 2.0)) * band * step(0.01, uWave.w);
       gl_FragColor.rgb += vec3(1.0, 0.72, 0.3) * ring * uRing;
     }
@@ -80,6 +85,7 @@
     U.uColAll.value = c.all;
     U.uWave.value.set(...c.wave);
     U.uRing.value = c.ring;
+    U.uNight.value = c.night || 0;
     c.rev.forEach((r, i) => U.uRev.value[i].set(r[0], r[1], r[2], 0));
   }
 

@@ -153,11 +153,12 @@
   k(B.sil + 0.02, [22.0, 2.5, 7.0], [22, 2.15, 0], 32, 1.2);
   k(B.flip + 0.4, [22.0, 2.35, 5.8], [22, 2.15, 0], 32, 1.2);
   // reveal the colour wave, then follow the rolling coin from behind-side at a fixed offset
-  k(B.land, [17.0, 7.5, 10.5], [24, 1.2, 0], 38, 0.8);
+  k(B.land, [16.6, 6.2, 5.8], [23.4, 0.3, -0.3], 48, 0.8);
+  // asphalt-roller read: low three-quarter from behind, fresh black stroke in the foreground, the cracked street
+  // and its potholes ahead, the coin between them
   const follow = (t, y, ty) =>
-    k(t, [coinX(t) - 6, y, 9.5], [coinX(t) + 3, ty, -2], 38, 0.8);
-  follow(19.0, 7.5, 1.2);
-  follow(20.5, 7.8, 2.0);
+    k(t, [coinX(t) - 5.2, y, 4.6], [coinX(t) + 1.4, ty, -0.3], 48, 0.8);
+  [18.7, 19.3, 19.9, 20.5].forEach((t) => follow(t, 5.6, 0.0));
   // 3 · each work centred and whole while it is narrated: tower, coin bars, saplings
   k(21.5, [35.0, 7.0, 9.5], [36, 3.8, -9.5], 38, 0.6);
   k(22.3, [35.6, 7.0, 9.3], [36.4, 3.8, -9.5], 38, 0.6);

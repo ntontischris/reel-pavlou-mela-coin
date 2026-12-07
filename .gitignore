@@ -10,3 +10,4 @@ __pycache__/
 blender/motion/
 *.blend
 *.blend1
+blender/motion_master/

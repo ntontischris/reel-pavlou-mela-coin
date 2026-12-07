@@ -10,10 +10,13 @@
 
   function letters(scene, L) {
     const metal = new THREE.MeshStandardMaterial({
-      color: 0x8f9298,
-      metalness: 0.55,
-      roughness: 0.42,
+      color: 0xf0e4cc,
+      metalness: 0.3,
+      roughness: 0.36,
+      emissive: 0x6b5434,
+      emissiveIntensity: 2,
     });
+    metal.userData.noGrey = true; // keeps the warm spot / cool rim colours: legible in the blue-hour opening
     const W = window.Glyphs.word("ΔΑΝΕΙΟ", {
       cap: 1.5,
       depth: 0.55,
@@ -154,6 +157,7 @@
       coin: heroCoin(scene),
       gold,
       hole,
+      paving: window.Paving.build(scene),
     };
   }
 
@@ -214,10 +218,14 @@
     poseLetters(st.words, t, B);
     poseCoin(st.coin, t);
     poseRain(st.rain, t, B, S.L.hole);
+    // the coin paves as it lands: the old pothole is gone from the fresh street behind it
+    st.hole.visible = t < B.land;
+    window.Paving.update(st.paving, t);
     const cx = t >= B.land ? S.coinX(t) : -1e9;
     const rx = window.Roller ? S.rollerX(t) : -1e9;
     st.roads.forEach((r) =>
-      r.set(r.x < cx - 1 || (t >= S.ROLL.t0 && r.x < rx - 1.5)),
+      // a main-street block turns fresh only once wholly behind the coin; Paving draws the edge under it
+      r.set(r.x + SEG / 2 < cx || (t >= S.ROLL.t0 && r.x < rx - 1.5)),
     );
     const gs = easeOutBack(seg(t, B.goldWord - 0.25, B.goldWord + 0.45));
     st.gold.g.visible = gs > 0.001;

@@ -17,6 +17,14 @@ GRADIENT = (  # linear RGB by elevation (0 = horizon, 1 = zenith)
     (1.0, (0.16, 0.36, 0.82)),
 )
 HILLS = (0.48, 0.52, 0.7)
+BLUE_HOUR = (  # the opening / pre-flip silence: deep blue zenith, lighter lavender-rose horizon
+    (0.0, (0.42, 0.36, 0.52)),
+    (0.04, (0.22, 0.26, 0.55)),
+    (0.2, (0.06, 0.1, 0.32)),
+    (1.0, (0.012, 0.025, 0.1)),
+)
+NIGHT_CLOUD = (0.1, 0.11, 0.22)
+NIGHT_HILLS = (0.07, 0.08, 0.17)
 CLOUD_LIT = (1.35, 1.12, 0.9)
 CLOUD_SHADE = (0.5, 0.5, 0.7)
 SUN_GLOW = (1.0, 0.6, 0.3)
@@ -65,12 +73,12 @@ def _mix(nt, fac, a, b):
     return m.outputs[2]
 
 
-def _gradient(nt, z):
+def _gradient(nt, z, stops=GRADIENT):
     ramp = nt.nodes.new("ShaderNodeValToRGB")
     els = ramp.color_ramp.elements
-    els[0].position, els[0].color = GRADIENT[0][0], (*GRADIENT[0][1], 1)
-    els[1].position, els[1].color = GRADIENT[-1][0], (*GRADIENT[-1][1], 1)
-    for pos, col in GRADIENT[1:-1]:
+    els[0].position, els[0].color = stops[0][0], (*stops[0][1], 1)
+    els[1].position, els[1].color = stops[-1][0], (*stops[-1][1], 1)
+    for pos, col in stops[1:-1]:
         els.new(pos).color = (*col, 1)
     nt.links.new(z, ramp.inputs["Fac"])
     return ramp.outputs["Color"]
@@ -157,4 +165,20 @@ def build(nt, sun: Vector):
     amt, cloud = _clouds(nt, sep, sun)
     col = _mix(nt, amt, col, cloud)
     haze = _mix(nt, _range(nt, sep.outputs["Z"], 0.0, 0.03), GRADIENT[1][1], HILLS)
-    return _mix(nt, _math(nt, "MULTIPLY", _hills(nt, sep), 0.85), col, haze)
+    hills = _hills(nt, sep)
+    day = _mix(nt, _math(nt, "MULTIPLY", hills, 0.85), col, haze)
+    return _mix(nt, _night(nt), day, _blue_hour(nt, sep, amt, hills))
+
+
+def _night(nt):
+    """Value node "Night" (keyed from the web's void weight by look.world_shader): 1 = blue hour."""
+    v = nt.nodes.new("ShaderNodeValue")
+    v.name = "Night"
+    return v.outputs[0]
+
+
+def _blue_hour(nt, sep, clouds, hills):
+    """Evening sky: the gradient with the same clouds as dim blue-violet silhouettes and dark hills."""
+    col = _gradient(nt, sep.outputs["Z"], BLUE_HOUR)
+    col = _mix(nt, _math(nt, "MULTIPLY", clouds, 0.7), col, NIGHT_CLOUD)
+    return _mix(nt, _math(nt, "MULTIPLY", hills, 0.9), col, NIGHT_HILLS)

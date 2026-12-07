@@ -990,11 +990,12 @@
   k(B.sil + 0.02, [22.0, 2.5, 7.0], [22, 2.15, 0], 32, 1.2);
   k(B.flip + 0.4, [22.0, 2.35, 5.8], [22, 2.15, 0], 32, 1.2);
   // reveal the colour wave, then follow the rolling coin from behind-side at a fixed offset
-  k(B.land, [17.0, 7.5, 10.5], [24, 1.2, 0], 38, 0.8);
+  k(B.land, [16.6, 6.2, 5.8], [23.4, 0.3, -0.3], 48, 0.8);
+  // asphalt-roller read: low three-quarter from behind, fresh black stroke in the foreground, the cracked street
+  // and its potholes ahead, the coin between them
   const follow = (t, y, ty) =>
-    k(t, [coinX(t) - 6, y, 9.5], [coinX(t) + 3, ty, -2], 38, 0.8);
-  follow(19.0, 7.5, 1.2);
-  follow(20.5, 7.8, 2.0);
+    k(t, [coinX(t) - 5.2, y, 4.6], [coinX(t) + 1.4, ty, -0.3], 48, 0.8);
+  [18.7, 19.3, 19.9, 20.5].forEach((t) => follow(t, 5.6, 0.0));
   // 3 · each work centred and whole while it is narrated: tower, coin bars, saplings
   k(21.5, [35.0, 7.0, 9.5], [36, 3.8, -9.5], 38, 0.6);
   k(22.3, [35.6, 7.0, 9.3], [36.4, 3.8, -9.5], 38, 0.6);
@@ -1879,7 +1880,8 @@
   // model there; the other meshes are skipped. Harmless in the web render.
   function tag(g, proto) {
     g.children.forEach((m, i) => {
-      if (i === 0) m.userData.proto = { ...proto, local: m.matrix.elements.slice() };
+      if (i === 0)
+        m.userData.proto = { ...proto, local: m.matrix.elements.slice() };
       else m.userData.skip = true;
     });
     return g;
@@ -1899,7 +1901,16 @@
       o,
     );
   const pad = (w, d, color, o) =>
-    place(group(mesh(roundBox(w, 0.12, d, 0.3), mat(color, { kind: "paving" }), [0, 0, 0])), o);
+    place(
+      group(
+        mesh(
+          roundBox(w, 0.12, d, 0.3),
+          mat(color, { kind: "paving" }),
+          [0, 0, 0],
+        ),
+      ),
+      o,
+    );
 
   // Road along local x. o.state: "worn" (patches + cracks), "fresh" (dark + white dashes), "grey".
   function road(len, o) {
@@ -2057,22 +2068,26 @@
       mesh(sph(0.42, 16), matte(c2), [0.3, 1.55, 0.1]),
     );
     g.children.forEach((m) => m.updateMatrix());
-    tag(g, { type: "tree", grey: !!o.grey, seed: Math.round((o.p ? o.p[0] * 7 + o.p[2] * 13 : 0) * 10) });
+    tag(g, {
+      type: "tree",
+      grey: !!o.grey,
+      seed: Math.round((o.p ? o.p[0] * 7 + o.p[2] * 13 : 0) * 10),
+    });
     return place(g, o);
   }
   function lamp(o) {
     const on = o && o.on;
     const g = tag(
       group(
-      mesh(cyl(0.04, 0.05, 2.4, 8), mat(0x4b3f45), [0, 1.2, 0]),
-      mesh(roundBox(0.5, 0.1, 0.18, 0.04), mat(0x4b3f45), [0.18, 2.4, 0]),
-      mesh(
-        sph(0.09, 10),
-        on
-          ? glow(0xffe3a8)
-          : mat(0xfff1c8, { emissive: 0xffc27a, emissiveIntensity: 0.6 }),
-        [0.36, 2.33, 0],
-      ),
+        mesh(cyl(0.04, 0.05, 2.4, 8), mat(0x4b3f45), [0, 1.2, 0]),
+        mesh(roundBox(0.5, 0.1, 0.18, 0.04), mat(0x4b3f45), [0.18, 2.4, 0]),
+        mesh(
+          sph(0.09, 10),
+          on
+            ? glow(0xffe3a8)
+            : mat(0xfff1c8, { emissive: 0xffc27a, emissiveIntensity: 0.6 }),
+          [0.36, 2.33, 0],
+        ),
       ),
       { type: "lamp" },
     );
@@ -2153,6 +2168,13 @@
       face,
     ]);
     m.castShadow = m.receiveShadow = true;
+    // Blender swaps in the embossed coin, built in the cylinder's own space (identity local); not tag():
+    // the glow sprite must survive. Clones (plaza stacks) inherit it.
+    m.userData.proto = {
+      type: "coin",
+      r,
+      local: new THREE.Matrix4().elements.slice(),
+    };
     if (!o.flat) m.rotation.x = Math.PI / 2;
     const g = group(m);
     if (o.glow) {
@@ -2223,133 +2245,209 @@
       if (o.wave) a.position.y = s > 0 ? 0.85 : 0.55;
       g.add(a);
     });
+    g.children.forEach((m) => m.updateMatrix());
+    tag(g, {
+      type: "person",
+      col: body,
+      skin: o.skin || null,
+      hair: o.hair || null,
+      kid: !!o.kid,
+      wave: !!o.wave,
+      seed: personSeed++,
+    });
     const sc = o.kid ? 0.7 : 1;
     g.scale.setScalar(sc);
     return place(group(g), o);
   }
+  let personSeed = 0; // creation order is deterministic, so each figure keeps its look
+  // Playgrounds and courts are built from tagged sub-groups, one per piece with its origin at the piece's spot,
+  // so the web build-up drops each piece in on its own and Blender swaps each for its detailed model
+  // (blender/scene/assets/playground.py / court.py: their ORIGIN tables match the positions below).
+  function piece(proto, at, ...kids) {
+    const g = group(...kids);
+    g.children.forEach((m) => m.updateMatrix());
+    tag(g, proto);
+    g.position.set(at[0], at[1], at[2]);
+    return g;
+  }
+  // Child order matters: hoods.js rocks children[10] (the see-saw plank, origin at its pivot).
   function playground(o) {
-    o = o || {};
-    const g = new THREE.Group();
-    g.add(
-      mesh(
-        roundBox(5, 0.08, 4, 0.5),
-        matte(o.grey ? 0xa8a4a0 : 0x8fd0c3),
-        [0, 0, 0],
-      ),
-    );
-    // swing
-    const fr = mat(o.grey ? 0x8e8a86 : 0xf2766b);
-    [-1, 1].forEach((s) => {
-      const l = mesh(cyl(0.06, 0.06, 2, 10), fr, [-1.2 + s * 0.9, 1.0, -1]);
-      g.add(l);
-    });
-    g.add(
-      mesh(cyl(0.06, 0.06, 1.9, 10), fr, [-1.2, 2.0, -1]).rotateZ(Math.PI / 2),
-    );
-    [-0.55, 0.45].forEach((x) => {
-      g.add(
-        mesh(cyl(0.015, 0.015, 1.3, 6), mat(0x4b3f45), [
-          -1.2 + x - 0.0,
-          1.35,
-          -1,
-        ]),
-      );
-      g.add(
-        mesh(
-          roundBox(0.45, 0.06, 0.25, 0.04),
-          mat(o.grey ? 0x8e8a86 : 0xf7b955),
-          [-1.2 + x, 0.68, -1],
+    const red = mat(0xf2766b),
+      sun = mat(0xf7b955),
+      sky = mat(0x5c8fd6),
+      leaf = mat(0x6e9c78),
+      dark = mat(0x4b3f45);
+    const P = (part, at, ...kids) =>
+      piece({ type: "playground", part }, at, ...kids);
+    const rail = ([x, z, w, d]) => mesh(box(w, 0.05, d), leaf, [x, 0.5, z]);
+    const seat = (part, x, col) =>
+      P(
+        part,
+        [x, 0, -1.1],
+        mesh(roundBox(0.3, 0.06, 0.2, 0.04), col, [0, 0.55, 0]),
+        ...[-0.2, 0.2].map((cx) =>
+          mesh(cyl(0.012, 0.012, 1.35, 6), dark, [cx, 1.27, 0]),
         ),
       );
-    });
-    // slide
-    g.add(
+    const chute = mesh(roundBox(0.6, 0.08, 1.9, 0.06), sky, [0, 0.55, 1.25]);
+    chute.rotation.x = 0.55;
+    const arches = [0, 1, 2].map((k) =>
       mesh(
-        roundBox(0.9, 1.4, 0.9, 0.1),
-        mat(o.grey ? 0x9c9894 : 0xf7b955),
-        [1.4, 0, -0.8],
+        new THREE.TorusGeometry(0.72, 0.04, 6, 24, Math.PI),
+        [red, sun, sky][k],
+        [0, 0, 0],
+      ).rotateY((k * Math.PI) / 3),
+    );
+    const g = group(
+      P(
+        "pad",
+        [0, 0, 0],
+        mesh(roundBox(5, 0.1, 4, 0.5), matte(0x5cb3a8), [0, 0, 0]),
+      ),
+      P(
+        "fence",
+        [0, 0, 0],
+        ...[
+          [0, 1.92, 5, 0.04],
+          [0, -1.92, 5, 0.04],
+          [-2.42, 0, 0.04, 3.84],
+          [2.42, 0, 0.04, 3.84],
+        ].map(rail),
+      ),
+      P(
+        "swing",
+        [-1.2, 0, -1.1],
+        mesh(cyl(0.06, 0.06, 2.1, 10), red, [0, 2.02, 0]).rotateZ(Math.PI / 2),
+        ...[-1, 1].map((s) => mesh(cyl(0.055, 0.055, 2, 10), sky, [s, 1.0, 0])),
+      ),
+      seat("seat_a", -1.65, red),
+      seat("seat_b", -0.75, sun),
+      P(
+        "slide",
+        [1.55, 0, -1.0],
+        mesh(roundBox(0.9, 1.15, 0.9, 0.1), red, [0, 0, 0]),
+        mesh(cone(0.75, 0.5, 4), sun, [0, 2.25, 0]).rotateY(Math.PI / 4),
+        chute,
+      ),
+      P("climber", [0.25, 0, 0.05], ...arches),
+      P(
+        "rider",
+        [0.55, 0, 1.3],
+        mesh(sph(0.25, 12), sun, [0, 0.5, 0]),
+        mesh(cyl(0.1, 0.1, 0.3, 8), dark, [0, 0.18, 0]),
+      ),
+      P(
+        "bench",
+        [1.85, 0, 1.62],
+        mesh(roundBox(1.0, 0.06, 0.32, 0.03), wood0(), [0, 0.38, 0]),
+        mesh(roundBox(1.0, 0.28, 0.05, 0.02), wood0(), [0, 0.45, 0.17]),
+      ),
+      P(
+        "tree",
+        [0.42, 0, -1.52],
+        mesh(cyl(0.06, 0.07, 1.4, 8), mat(0x7a5236), [0, 0.7, 0]),
+        mesh(sph(0.45, 12), leaf, [0, 1.75, 0]),
+      ),
+      P(
+        "seesaw",
+        [-1.2, 0.45, 1.15],
+        mesh(roundBox(2.2, 0.06, 0.24, 0.04), leaf, [0, 0, 0]),
+      ),
+      P(
+        "seesaw_base",
+        [-1.2, 0, 1.15],
+        mesh(cyl(0.15, 0.2, 0.45, 12), dark, [0, 0.22, 0]),
       ),
     );
-    const sl = mesh(
-      roundBox(0.7, 0.08, 2.2, 0.06),
-      mat(o.grey ? 0x9c9894 : 0x5c8fd6),
-      [1.4, 0.75, 0.55],
-    );
-    sl.rotation.x = 0.55;
-    g.add(sl);
-    // seesaw
-    const ss = mesh(
-      roundBox(2.2, 0.08, 0.3, 0.04),
-      mat(o.grey ? 0x9c9894 : 0x6e9c78),
-      [-0.8, 0.45, 1.0],
-    );
-    ss.rotation.z = 0.2;
-    g.add(ss, mesh(cyl(0.15, 0.2, 0.4, 12), mat(0x4b3f45), [-0.8, 0.2, 1.0]));
     return place(g, o);
   }
-  // Sports court with lines, two hoops, optional floodlights (o.lights).
+  // Basketball court (length along x), two hoops, optional floodlights (o.lights) whose glow sprites stay
+  // direct children (hoods.js switches them on).
   function court(o) {
     o = o || {};
-    const g = new THREE.Group();
-    g.add(
-      mesh(
-        roundBox(7, 0.1, 4.4, 0.2),
-        matte(o.grey ? 0x9a9690 : 0xe0785a),
-        [0, 0, 0],
-      ),
-    );
-    g.add(
-      mesh(
-        roundBox(6.2, 0.11, 3.6, 0.1),
-        matte(o.grey ? 0x8a8680 : 0x5c8fd6),
-        [0, 0.005, 0],
-      ),
-    );
-    g.add(mesh(box(0.06, 0.12, 3.6), matte(0xffffff), [0, 0.01, 0]));
-    g.add(
-      mesh(
-        new THREE.TorusGeometry(0.6, 0.03, 6, 40),
-        matte(0xffffff),
-        [0, 0.06, 0],
-      ).rotateX(Math.PI / 2),
-    );
-    [-1, 1].forEach((s) => {
-      g.add(mesh(cyl(0.05, 0.05, 2.2, 8), mat(0x4b3f45), [s * 3.1, 1.1, 0]));
-      g.add(mesh(box(0.05, 0.6, 0.9), mat(0xffffff), [s * 3.0, 2.2, 0]));
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(0.18, 0.025, 8, 20),
-        mat(0xf2766b),
+    const dark = mat(0x4b3f45);
+    const C = (part, at, ...kids) =>
+      piece({ type: "court", part }, at, ...kids);
+    const hoop = (part, s) => {
+      const h = C(
+        part,
+        [s * 3.1, 0, 0],
+        mesh(cyl(0.06, 0.06, 2.3, 8), mat(0x33507a), [0, 1.15, 0]),
+        mesh(box(0.05, 0.6, 0.95), mat(0xffffff), [0.12, 2.2, 0]),
+        mesh(
+          new THREE.TorusGeometry(0.18, 0.02, 8, 20),
+          mat(0xf28a3c),
+          [0.33, 2.0, 0],
+        ).rotateX(Math.PI / 2),
       );
-      ring.rotation.x = Math.PI / 2;
-      ring.position.set(s * 2.8, 2.0, 0);
-      g.add(ring);
-    });
+      h.rotation.y = s > 0 ? Math.PI : 0; // backboards face the court
+      return h;
+    };
+    const g = group(
+      C(
+        "surface",
+        [0, 0, 0],
+        mesh(roundBox(7, 0.1, 4.4, 0.2), matte(0xd66e52), [0, 0, 0]),
+        mesh(roundBox(6.3, 0.11, 3.7, 0.1), matte(0x4c9473), [0, 0.005, 0]),
+        mesh(box(0.06, 0.12, 3.6), matte(0xffffff), [0, 0.01, 0]),
+        mesh(
+          new THREE.TorusGeometry(0.55, 0.03, 6, 40),
+          matte(0xffffff),
+          [0, 0.11, 0],
+        ).rotateX(Math.PI / 2),
+      ),
+      C(
+        "fence",
+        [0, 0, 0],
+        ...[
+          [0, 2.12, 6.84, 0.04],
+          [0, -2.12, 6.84, 0.04],
+          [-3.42, 0, 0.04, 4.24],
+          [3.42, 0, 0.04, 4.24],
+        ].map(([x, z, w, d]) =>
+          mesh(box(w, 0.05, d), mat(0x44805c), [x, 0.62, z]),
+        ),
+      ),
+      hoop("hoop_a", -1),
+      hoop("hoop_b", 1),
+    );
     if (o.lights)
       [
-        [-3.6, -2.4],
-        [3.6, -2.4],
-      ].forEach(([x, z]) => {
-        g.add(mesh(cyl(0.06, 0.08, 4.2, 8), mat(0x4b3f45), [x, 2.1, z]));
-        g.add(mesh(box(0.8, 0.4, 0.15), mat(0x4b3f45), [x, 4.25, z]));
-        g.add(mesh(box(0.7, 0.3, 0.05), glow(0xfff6dd), [x, 4.25, z + 0.09]));
+        ["light_a", -3.6],
+        ["light_b", 3.6],
+      ].forEach(([part, x]) => {
+        g.add(
+          piece(
+            { type: "court", part, lit: true },
+            [x, 0, -2.4],
+            mesh(cyl(0.06, 0.08, 4.2, 8), dark, [0, 2.1, 0]),
+            mesh(box(0.7, 0.6, 0.15), dark, [0, 4.4, 0]),
+            mesh(box(0.6, 0.5, 0.05), glow(0xfff6dd), [0, 4.4, 0.09]),
+          ),
+        );
         const s = glowSprite(0xffe6b0, 3.5);
-        s.position.set(x, 4.25, z + 0.3);
+        s.position.set(x, 4.4, -2.1);
         g.add(s);
       });
     return place(g, o);
   }
   function bench(o) {
     return place(
-      tag(group(
-        mesh(roundBox(1.4, 0.08, 0.4, 0.04), wood0(), [0, 0.42, 0]),
-        mesh(roundBox(1.4, 0.35, 0.06, 0.03), wood0(), [0, 0.5, -0.18]),
-        mesh(box(0.08, 0.42, 0.35), mat(0x4b3f45), [-0.55, 0.0, 0]).translateY(
-          0.21,
+      tag(
+        group(
+          mesh(roundBox(1.4, 0.08, 0.4, 0.04), wood0(), [0, 0.42, 0]),
+          mesh(roundBox(1.4, 0.35, 0.06, 0.03), wood0(), [0, 0.5, -0.18]),
+          mesh(
+            box(0.08, 0.42, 0.35),
+            mat(0x4b3f45),
+            [-0.55, 0.0, 0],
+          ).translateY(0.21),
+          mesh(box(0.08, 0.42, 0.35), mat(0x4b3f45), [0.55, 0.0, 0]).translateY(
+            0.21,
+          ),
         ),
-        mesh(box(0.08, 0.42, 0.35), mat(0x4b3f45), [0.55, 0.0, 0]).translateY(
-          0.21,
-        ),
-      ), { type: "bench" }),
+        { type: "bench" },
+      ),
       o,
     );
   }
@@ -2644,6 +2742,7 @@
       value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()],
     },
     uRing: { value: 0 },
+    uNight: { value: 0 },
   };
 
   const VERT_HEAD = "varying vec3 vWPos;\n";
@@ -2661,6 +2760,7 @@
     uniform float uBand;
     uniform vec4 uRev[3];
     uniform float uRing;
+    uniform float uNight;
   `;
   const FRAG_BODY = `
     {
@@ -2671,9 +2771,12 @@
         float d = distance(vWPos.xz, uRev[i].xy);
         col = max(col, (1.0 - smoothstep(uRev[i].z - 4.0, uRev[i].z, d)) * step(0.01, uRev[i].z));
       }
-      float l = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-      vec3 grey = vec3(l) * vec3(0.93, 0.97, 1.05);
-      gl_FragColor.rgb = mix(grey, gl_FragColor.rgb, col);
+      // blue hour: lit windows and lamps keep their warm emissive colour inside the grey world
+      vec3 glow = totalEmissiveRadiance * uNight;
+      vec3 base = max(gl_FragColor.rgb - glow, 0.0);
+      float l = dot(base, vec3(0.299, 0.587, 0.114));
+      vec3 grey = vec3(l) * mix(vec3(0.93, 0.97, 1.05), vec3(0.6, 0.76, 1.3), uNight);
+      gl_FragColor.rgb = mix(grey, base, col) + glow;
       float ring = exp(-pow((d0 - uWave.w) / 1.4, 2.0)) * band * step(0.01, uWave.w);
       gl_FragColor.rgb += vec3(1.0, 0.72, 0.3) * ring * uRing;
     }
@@ -2714,6 +2817,7 @@
     U.uColAll.value = c.all;
     U.uWave.value.set(...c.wave);
     U.uRing.value = c.ring;
+    U.uNight.value = c.night || 0;
     c.rev.forEach((r, i) => U.uRev.value[i].set(r[0], r[1], r[2], 0));
   }
 
@@ -2968,6 +3072,95 @@
     ).userData.proto = { type: "town_tree" }; // Blender: detailed model per instance
   }
 
+  // the three kinds of work as round icons (road / slide / ball); "on" adds colour and a green tick
+  const ICONS = {
+    road(g) {
+      g.fillStyle = "#3B3537";
+      g.beginPath();
+      [[104, 34], [152, 34], [214, 222], [42, 222]].forEach(([x, y]) => g.lineTo(x, y));
+      g.fill();
+      g.fillStyle = "#FFF4E2";
+      [48, 104, 164].forEach((y, i) => g.fillRect(122 - i * 2, y, 12 + i * 4, 34 + i * 6));
+    },
+    play(g) {
+      g.lineWidth = 18;
+      g.lineCap = "round";
+      g.strokeStyle = "#33507A";
+      [62, 96].forEach((x) => (g.beginPath(), g.moveTo(x, 214), g.lineTo(x, 66), g.stroke()));
+      [104, 142, 180].forEach((y) => (g.beginPath(), g.moveTo(62, y), g.lineTo(96, y), g.stroke()));
+      g.lineWidth = 34;
+      g.strokeStyle = "#F2766B";
+      g.beginPath();
+      g.moveTo(96, 70);
+      g.bezierCurveTo(150, 80, 150, 200, 214, 206);
+      g.stroke();
+    },
+    court(g) {
+      g.fillStyle = "#F28A3C";
+      g.beginPath();
+      g.arc(128, 128, 86, 0, Math.PI * 2);
+      g.fill();
+      g.lineWidth = 9;
+      g.strokeStyle = "#3B3537";
+      g.beginPath();
+      g.moveTo(42, 128);
+      g.lineTo(214, 128);
+      g.moveTo(128, 42);
+      g.lineTo(128, 214);
+      g.moveTo(70, 64);
+      g.quadraticCurveTo(116, 128, 70, 192);
+      g.moveTo(186, 64);
+      g.quadraticCurveTo(140, 128, 186, 192);
+      g.stroke();
+    },
+  };
+  function iconTex(kind, on) {
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = 256;
+    const g = cv.getContext("2d");
+    g.fillStyle = on ? "#FFF4E2" : "#D9D2C8";
+    g.fillRect(0, 0, 256, 256);
+    g.filter = on ? "none" : "grayscale(1) opacity(0.35)";
+    ICONS[kind](g);
+    g.filter = "none";
+    if (on) {
+      g.fillStyle = "#4E9A5C";
+      g.beginPath();
+      g.arc(196, 196, 52, 0, Math.PI * 2);
+      g.fill();
+      g.lineWidth = 16;
+      g.lineCap = g.lineJoin = "round";
+      g.strokeStyle = "#FFFFFF";
+      g.beginPath();
+      g.moveTo(170, 198);
+      g.lineTo(190, 218);
+      g.lineTo(224, 176);
+      g.stroke();
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+  const iconFace = (kind, on, z) => {
+    const m = new THREE.MeshBasicMaterial({ map: iconTex(kind, on) });
+    m.userData.noGrey = true;
+    const f = new THREE.Mesh(new THREE.CircleGeometry(1.62, 40), m);
+    f.position.z = z;
+    return f;
+  };
+  // three badges sitting on the board's top edge, one per kind of work
+  function badges(W, H) {
+    return ["road", "play", "court"].map((kind, i) => {
+      const b = new THREE.Group();
+      const disc = mesh(cyl(1.9, 1.9, 0.3, 32), mat(0xf7b955), [0, 0, 0.2]);
+      disc.rotation.x = Math.PI / 2;
+      const on = iconFace(kind, true, 0.4);
+      b.add(disc, iconFace(kind, false, 0.37), on);
+      b.position.set((i - 1) * 4.4, H + 1.3, 0);
+      return { kind, b, on };
+    });
+  }
+
   // big billboard on two posts, leaning back so the overhead camera reads it
   function sign(text, p) {
     const W = 19,
@@ -2997,7 +3190,12 @@
     face.material.userData.noGrey = true;
     face.position.set(0, H / 2, 0.5);
     const board = new THREE.Group();
-    board.add(mesh(roundBox(W, H, 0.6, 0.25), mat(0xf7b955), [0, 0, 0]), face);
+    const icons = badges(W, H);
+    board.add(
+      mesh(roundBox(W, H, 0.6, 0.25), mat(0xf7b955), [0, 0, 0]),
+      face,
+      ...icons.map((x) => x.b),
+    );
     board.position.y = 3.4;
     board.rotation.x = -0.6;
     const posts = [-W / 3, W / 3].map((x) =>
@@ -3006,7 +3204,7 @@
     const g = new THREE.Group();
     g.add(board, ...posts);
     g.position.set(...p);
-    return { g, draw, text, fresh: false };
+    return { g, draw, text, icons, fresh: false };
   }
 
   const NAMES = { S: "ΣΤΑΥΡΟΥΠΟΛΗ", P: "ΠΟΛΙΧΝΗ", E: "ΕΥΚΑΡΠΙΑ" };
@@ -3021,11 +3219,16 @@
     });
   }
 
-  // each sign springs up when its neighbourhood starts being built and stays to the end
-  function updateSigns(list, t) {
+  // each sign springs up when its neighbourhood starts being built and stays to the end; its road / slide / ball
+  // badge ticks on when that kind of work is done there. ticks: { S: { from, road, play, court }, ... }
+  function updateSigns(list, t, ticks) {
     const B = window.Story.B;
-    const from = { S: B.play, P: B.roads, E: B.courts - 0.3 };
     list.forEach((s) => {
+      s.icons.forEach(({ kind, on }) => {
+        const k = easeOutBack(seg(t, ticks[s.h][kind], ticks[s.h][kind] + 0.35));
+        on.visible = k > 0.001;
+        on.scale.setScalar(Math.max(0.001, k));
+      });
       if (
         !s.fresh &&
         document.fonts &&
@@ -3036,7 +3239,7 @@
       }
       // grows on the finale so the names still read from the drone
       const grow = 1 + 0.5 * seg(t, B.finale, B.goldWord + 1);
-      const k = easeOutBack(seg(t, from[s.h], from[s.h] + 0.5)) * grow;
+      const k = easeOutBack(seg(t, ticks[s.h].from, ticks[s.h].from + 0.5)) * grow;
       s.g.visible = k > 0.001;
       s.g.scale.setScalar(Math.max(0.001, k));
     });
@@ -3158,27 +3361,106 @@
   const PLAN = {
     S: {
       houses: [-16.8, -13.4, 13.4, 16.8],
-      rows: [[-18, S4], [0, S3], [18, S4]],
+      rows: [
+        [-18, S4],
+        [0, S3],
+        [18, S4],
+      ],
       cols: [],
-      items: [["play", -6, -9], ["play", 0, -9], ["play", 6, -9], ["play", -6, 9], ["court", 0, 9], ["play", 6, 9]],
+      items: [
+        ["play", -6, -9],
+        ["play", 0, -9],
+        ["play", 6, -9],
+        ["court", -6, 9],
+        ["play", 0, 9],
+        ["court", 6, 9],
+      ],
     },
     P: {
       houses: [27.6, 31],
-      rows: [[-18, S4], [-7, S4], [7, S4], [18, S4]],
-      cols: [[-20, [-14.4, -4.8, 4.8, 14.4]], [20, [-14.4, -4.8, 4.8, 14.4]]],
-      items: [["play", -8, 0], ["court", 0, 0], ["play", 8, 0]],
+      rows: [
+        [-18, S4],
+        [0, S4],
+        [18, S4],
+      ],
+      cols: [
+        [-20, [-14.4, -4.8, 4.8, 14.4]],
+        [20, [-14.4, -4.8, 4.8, 14.4]],
+      ],
+      items: [
+        ["play", -9, -9],
+        ["court", 0, -9],
+        ["play", 9, -9],
+        ["court", -9, 9],
+        ["play", 0, 9],
+        ["court", 9, 9],
+      ],
     },
     E: {
       houses: [-16.8, -13.4, 13.4, 16.8],
-      rows: [[-18, S4], [18, S4]],
+      rows: [
+        [-18, S4],
+        [18, S4],
+      ],
       cols: [[0, [-9.6, 0, 9.6]]],
-      items: [["court", -5.5, -8.5], ["court", 5.5, -8.5], ["play", -5.5, 0], ["play", 5.5, 0], ["court", -5.5, 8.5], ["court", 5.5, 8.5]],
+      items: [
+        ["court", -7.3, -8.5],
+        ["court", 7.3, -8.5],
+        ["play", -7.6, 0],
+        ["play", 7.6, 0],
+        ["court", -7.3, 8.5],
+        ["court", 7.3, 8.5],
+      ],
     },
   };
+  // Per-hood build clocks [first start, step]: each neighbourhood gets its roads, playgrounds and courts while the
+  // camera is over it (S 28–30.6 s, P 31.6–34.2 s, E 35.2–37.8 s), its lead kind on its own narration beat.
+  const CLOCK = (B) => ({
+    S: {
+      play: [B.play + 0.45, 0.2],
+      row: [B.play + 1.1, 0.18],
+      cross: [B.play + 1.1, 0.1],
+      court: [B.play + 1.4, 0.25],
+    },
+    P: {
+      row: [B.roads + 0.75, 0.3],
+      cross: [B.roads + 1.45, 0.1],
+      play: [B.asphalt, 0.2],
+      court: [B.asphalt + 0.35, 0.2],
+    },
+    E: {
+      row: [B.courts - 0.7, 0.2],
+      cross: [B.courts - 0.55, 0.12],
+      play: [B.courts - 0.4, 0.2],
+      court: [B.courts - 0.35, 0.1],
+    },
+  });
+  const DUR = { play: 0.95, court: 0.9, row: 0.88, cross: 0.5 };
+  const startOf = (B, h, kind, i) =>
+    CLOCK(B)[h][kind][0] + i * CLOCK(B)[h][kind][1];
+  const firstOf = (B, h) =>
+    Math.min(...Object.values(CLOCK(B)[h]).map((c) => c[0]));
   const ORDER = ["S", "P", "E"];
+  const ROW = 0.88;
+
+  // hands out start times per kind in one hood and records when each kind (road / play / court) is done there
+  function stamper(B, h, ticks) {
+    const n = {};
+    ticks[h] = { from: firstOf(B, h) - 0.3, road: 0, play: 0, court: 0 };
+    return (kind) => {
+      const i = n[kind] || 0;
+      n[kind] = i + 1;
+      const t0 = startOf(B, h, kind, i);
+      const key = kind === "row" || kind === "cross" ? "road" : kind;
+      ticks[h][key] = Math.max(ticks[h][key], t0 + DUR[kind]);
+      return t0;
+    };
+  }
 
   function build(scene) {
-    const L = window.Story.L.hoods;
+    const L = window.Story.L.hoods,
+      B = window.Story.B,
+      ticks = {};
     const H = {},
       plays = [],
       courts = [],
@@ -3187,9 +3469,11 @@
       lanes = [];
     ORDER.forEach((h, hi) => {
       const pl = PLAN[h];
+      const next = stamper(B, h, ticks);
       H[h] = hood(scene, L[h], 11 + hi * 13, pl.houses);
       pl.items.forEach(([type, x, z]) => {
         const w = work(H[h], type, x, z, plays.length + courts.length);
+        w.t0 = next(type);
         (type === "play" ? plays : courts).push(w);
       });
       pl.rows.forEach(([z, xs]) => {
@@ -3197,13 +3481,28 @@
         H[h].g.add(pav);
         const x0 = xs[0] - 3.5,
           x1 = xs[xs.length - 1] + 3.5;
-        rows.push({ z, x0, x1, pav, segs: rowRoads(H[h].g, L[h], [z], xs, 7) });
+        const segs = rowRoads(H[h].g, L[h], [z], xs, 7);
+        rows.push({ z, x0, x1, pav, segs, t0: next("row") });
         [1, -1].forEach((dir, j) =>
-          lanes.push({ g: H[h].g, x0, x1, z: z + dir * 1.1, dir, speed: 3, phase: rows.length * 5 + j * 11, row: rows.length - 1 }),
+          lanes.push({
+            g: H[h].g,
+            x0,
+            x1,
+            z: z + dir * 1.1,
+            dir,
+            speed: 3,
+            phase: rows.length * 5 + j * 11,
+            row: rows.length - 1,
+          }),
         );
       });
       pl.cols.forEach(([x, zs]) =>
-        cross.push(...rowRoads(H[h].g, L[h], [x], zs, 9.6, Math.PI / 2)),
+        cross.push(
+          ...rowRoads(H[h].g, L[h], [x], zs, 9.6, Math.PI / 2).map((s) => ({
+            ...s,
+            t0: next("cross"),
+          })),
+        ),
       );
     });
     const cars = lanes.map((ln, i) => {
@@ -3213,25 +3512,13 @@
     });
     window.Town.filler(scene);
     const signs = window.Town.signs(scene);
-    return { H, plays, courts, rows, cross, cars, signs };
+    return { H, plays, courts, rows, cross, cars, signs, ticks };
   }
 
-  // build clocks: each kind of work appears on its narration beat; the streets follow the camera S → P → E
-  const at = (B) => ({
-    play: (i) => B.play + 0.25 + i * 0.16,
-    row: (k) => B.roads + 0.1 + k * 0.55,
-    cross: (j) => B.asphalt + 0.6 + j * 0.22,
-    court: (i) => B.courts - 0.35 + i * 0.1,
-  });
-  const ROW = 0.88;
-
   function update(st, t) {
-    const S = window.Story,
-      B = S.B,
-      A = at(B),
-      Si = SI();
+    const Si = SI();
     st.plays.forEach((p, i) => {
-      const t0 = A.play(i);
+      const t0 = p.t0;
       Si.clearLot(p.lot, t, t0);
       Si.assemble(p.k, t, t0, 0.95);
       const seesaw = p.k.parts[9];
@@ -3241,14 +3528,14 @@
       );
     });
     st.courts.forEach((c, i) => {
-      const t0 = A.court(i);
+      const t0 = c.t0;
       Si.clearLot(c.lot, t, t0);
       Si.assemble(c.k, t, t0, 0.9);
       c.lamps.forEach((s) => (s.visible = t >= t0 + 0.9));
       Si.bounce(c.ball, t, i, t0 + 0.9);
     });
     st.rows.forEach((r, k) => {
-      const r0 = A.row(k),
+      const r0 = r.t0,
         n = r.segs.length;
       r.segs.forEach((s, j) =>
         s.grow(seg(t, r0 + (j * ROW) / n, r0 + ((j + 1) * ROW) / n)),
@@ -3257,12 +3544,10 @@
       r.pav.visible = p > 0 && p < 1;
       r.pav.position.set(r.x0 + (r.x1 - r.x0) * p + 0.8, 0, r.z);
     });
-    st.cross.forEach((s, j) =>
-      s.grow(smooth(seg(t, A.cross(j), A.cross(j) + 0.5))),
-    );
-    window.Town.updateSigns(st.signs, t);
+    st.cross.forEach((s) => s.grow(smooth(seg(t, s.t0, s.t0 + DUR.cross))));
+    window.Town.updateSigns(st.signs, t, st.ticks);
     st.cars.forEach(({ c, ln }) =>
-      Si.drive(c, t, { ...ln, from: A.row(ln.row) + ROW + 0.2 }),
+      Si.drive(c, t, { ...ln, from: st.rows[ln.row].t0 + ROW + 0.2 }),
     );
   }
 
@@ -3271,14 +3556,268 @@
     const B = window.Story.B,
       L = window.Story.L.hoods;
     const r = (a, b, R) => lerp(0, R, smooth(seg(t, a, b)));
+    const f = (h) => firstOf(B, h) - 0.3;
     return [
-      [L.S[0], L.S[2], r(B.play + 0.1, B.play + 2.6, 34)],
+      [L.S[0], L.S[2], r(f("S"), f("S") + 2.5, 34)],
       [L.P[0], L.P[2], r(B.roads, B.roads + 3.6, 40)],
-      [L.E[0], L.E[2], r(B.courts - 0.4, B.courts + 1.0, 34)],
+      [L.E[0], L.E[2], r(f("E"), f("E") + 1.4, 34)],
     ];
   }
 
   window.Hoods = { build, update, reveals, roadPair };
+})();
+</script>
+    <script>
+// Coin paving: the rolling hero coin works like an asphalt roller. Ahead of it the main street is worn and full of
+// potholes; behind it a fresh black stroke with crisp white lines. Each pothole it reaches fills with gold, lifts
+// flush, flashes and cools to new asphalt. Pure function of t; driven from world.js.
+(function () {
+  const {
+    seg,
+    smooth,
+    easeOutBack,
+    lerp,
+    clamp01,
+    mulberry32,
+    mesh,
+    box,
+    asphalt,
+    glowSprite,
+  } = window.KIT;
+  const GOLD = 0xf7b955,
+    FRESH = 0x2b2729,
+    WHITE = 0xfffaf0,
+    FILL = 0xd4a414; // deep gold: reads gold, not peach, under the Blender sun
+  const TOP = 0.05; // fresh surface height, just above the worn road's cracks and patches
+
+  // geometry spanning x = 0..1 so scale.x = length from the anchor
+  const unit = (w, h, d) => box(w, h, d).translate(w / 2, 0, 0);
+
+  function stroke(scene, x0) {
+    const g = new THREE.Group();
+    const bed = mesh(
+      unit(1, 0.2, 4.4),
+      asphalt(FRESH, { roughness: 0.5, clearcoat: 0.35 }),
+      [x0, TOP - 0.1, 0],
+    );
+    const line = window.KIT.matte(WHITE);
+    const edges = [-1.85, 1.85].map((z) =>
+      mesh(unit(1, 0.012, 0.1), line, [x0, TOP + 0.006, z]),
+    );
+    const dashes = [];
+    for (let x = x0 + 0.5; x < 66; x += 2)
+      dashes.push(mesh(unit(0.9, 0.012, 0.13), line, [x, TOP + 0.006, 0]));
+    g.add(bed, ...edges, ...dashes);
+    scene.add(g);
+    return { x0, bed, edges, dashes, sheen: sheen(scene), seam: seam(scene) };
+  }
+
+  // warm gold gloss trailing the coin: still-hot asphalt, fades out behind
+  function sheen(scene) {
+    const c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 4;
+    const x = c.getContext("2d");
+    const gr = x.createLinearGradient(0, 0, 256, 0);
+    gr.addColorStop(0, "rgba(255,255,255,0)");
+    gr.addColorStop(1, "rgba(255,255,255,0.85)");
+    x.fillStyle = gr;
+    x.fillRect(0, 0, 256, 4);
+    const m = new THREE.MeshBasicMaterial({
+      color: GOLD,
+      map: new THREE.CanvasTexture(c),
+      transparent: true,
+      depthWrite: false,
+    });
+    m.userData.noGrey = true;
+    const p = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 4.2).translate(-0.5, 0, 0),
+      m,
+    );
+    p.rotation.x = -Math.PI / 2;
+    p.scale.x = 1.8;
+    scene.add(p);
+    return p;
+  }
+
+  // bright gold edge where worn becomes fresh, right under the coin
+  function seam(scene) {
+    const m = new THREE.MeshBasicMaterial({ color: 0xffd98a });
+    m.userData.noGrey = true;
+    const s = new THREE.Mesh(box(0.16, 0.02, 4.4), m);
+    scene.add(s);
+    return s;
+  }
+
+  function pothole(scene, hx, hz, seed) {
+    const g = new THREE.Group();
+    g.position.set(hx, 0, hz);
+    const rnd = mulberry32(seed);
+    const sx = 1.15 + rnd() * 0.3,
+      sz = 0.8 + rnd() * 0.15;
+    const rim = mesh(
+      new THREE.CylinderGeometry(0.66, 0.7, 0.03, 20),
+      asphalt(0x9c948b),
+      [0, 0.03, 0],
+      [sx, 1, sz],
+    );
+    const pit = new THREE.Mesh(
+      new THREE.CircleGeometry(0.52, 24),
+      new THREE.MeshBasicMaterial({ color: 0x120f0f }),
+    );
+    pit.material.userData.noGrey = true;
+    pit.rotation.x = -Math.PI / 2;
+    pit.position.y = 0.047;
+    pit.scale.set(sx, sz, 1);
+    const cracks = window.TOYS.crack({
+      p: [-0.3, 0.031, 0.05],
+      seed: seed + 3,
+    });
+    cracks.children[cracks.children.length - 1].visible = false;
+    const fillM = new THREE.MeshStandardMaterial({
+      color: FILL,
+      metalness: 0.3,
+      roughness: 0.3,
+      emissive: 0x8a6400,
+      emissiveIntensity: 0.4,
+    });
+    fillM.userData.noGrey = true;
+    const fill = mesh(
+      new THREE.CylinderGeometry(0.56, 0.56, 0.1, 24),
+      fillM,
+      [0, 0, 0],
+      [sx, 1, sz],
+    );
+    const ringM = new THREE.MeshBasicMaterial({
+      color: 0xffd98a,
+      transparent: true,
+      depthWrite: false,
+    });
+    ringM.userData.noGrey = true;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 40), ringM);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.09;
+    const flash = glowSprite(0xffa21f, 1);
+    flash.position.y = 0.4;
+    g.add(rim, pit, cracks, fill, ring, flash);
+    scene.add(g);
+    return { g, hx, sx, sz, rim, pit, cracks, fill, ring, flash, t: 0 };
+  }
+
+  // first time the coin's centre reaches x
+  function timeAt(x) {
+    const S = window.Story;
+    let a = S.COIN_ROLL.t0,
+      b = S.COIN_ROLL.t1;
+    for (let i = 0; i < 40; i++) {
+      const m = (a + b) / 2;
+      if (S.coinX(m) < x) a = m;
+      else b = m;
+    }
+    return b;
+  }
+
+  const HOLES = [
+    [23.6, 0.5],
+    [25.6, -0.45],
+    [27.7, 0.6],
+    [30.0, -0.35],
+    [32.4, 0.55],
+    [35.0, -0.5],
+    [37.6, 0.45],
+    [40.3, -0.4],
+    [43.0, 0.55],
+    [45.8, -0.45],
+    [48.6, 0.5],
+    [51.4, -0.4],
+    [54.2, 0.5],
+    [57.0, -0.45],
+    [59.8, 0.5],
+    [62.6, -0.4],
+  ];
+
+  function build(scene) {
+    const S = window.Story;
+    const holes = HOLES.map(([x, z], i) => {
+      const h = pothole(scene, x, z, 31 + i * 7);
+      h.t = timeAt(x - 0.55);
+      window.FX.add({
+        t: h.t + 0.08,
+        p: [x, 0.25, z],
+        kind: "spark",
+        n: 30,
+        speed: 2.6,
+        up: 4.2,
+        g: 3,
+        life: 1.1,
+        colors: [0xf7b955, 0xffd98a, 0xfff4e2],
+      });
+      return h;
+    });
+    return { road: stroke(scene, S.COIN_ROLL.x0 - 2), holes };
+  }
+
+  function poseHole(h, t) {
+    const pre = seg(t, h.t - 0.45, h.t);
+    const lift = seg(t, h.t, h.t + 0.3);
+    const cool = smooth(seg(t, h.t + 0.3, h.t + 0.85));
+    h.pit.visible = h.rim.visible = t < h.t + 0.1;
+    h.cracks.visible = t < h.t + 0.2;
+    // gold wells up from below and overshoots just above flush, then cools to asphalt
+    h.fill.visible = lift > 0 && cool < 1;
+    // once cooled it settles into the fresh stroke
+    h.fill.position.y =
+      lerp(-0.04, TOP - 0.038, easeOutBack(lift)) - 0.06 * cool;
+    h.fill.scale.y = 1 + 0.6 * Math.sin(Math.PI * lift);
+    const c = h.fill.material;
+    c.color.setHex(FILL).lerp(new THREE.Color(FRESH), cool);
+    c.emissiveIntensity =
+      (0.3 + 0.5 * Math.sin(Math.PI * lift)) * (1 - cool);
+    c.metalness = lerp(0.3, 0, cool);
+    // anticipation glow around the rim, then a ring wave out
+    const w = seg(t, h.t, h.t + 0.6);
+    h.ring.visible = pre > 0 && w < 1;
+    h.ring.scale.set(
+      h.sx * lerp(0.75, 2.6, smooth(w)),
+      h.sz * lerp(0.75, 2.6, smooth(w)),
+      1,
+    );
+    h.ring.material.opacity = w > 0 ? 1 - w : pre;
+    const f = seg(t, h.t, h.t + 0.55);
+    h.flash.visible = f > 0 && f < 1;
+    h.flash.scale.setScalar(lerp(0.9, 2.2, Math.sqrt(f)));
+    h.flash.material.opacity =
+      0.55 * Math.sin(Math.PI * Math.min(1, f * 1.6)) * (1 - f);
+  }
+
+  function poseRoad(R, t) {
+    const S = window.Story,
+      C = S.COIN_ROLL;
+    const on = t >= C.t0;
+    const x = on ? S.coinX(t) : R.x0;
+    const len = Math.max(0.001, x - R.x0);
+    R.bed.visible = on;
+    R.bed.scale.x = len;
+    R.edges.forEach((e) => ((e.visible = on), (e.scale.x = len)));
+    R.dashes.forEach((d) => {
+      const k = clamp01((x - d.position.x) / 0.9);
+      d.visible = k > 0;
+      d.scale.x = Math.max(0.001, k);
+    });
+    const rolling = on ? 1 - seg(t, C.t1 - 0.3, C.t1 + 0.4) : 0;
+    R.seam.visible = R.sheen.visible = rolling > 0.01;
+    R.seam.position.set(x, TOP + 0.01, 0);
+    R.sheen.position.set(x, TOP + 0.012, 0);
+    R.sheen.material.opacity =
+      0.45 * rolling * smooth(seg(t, C.t0, C.t0 + 0.4));
+  }
+
+  function update(st, t) {
+    poseRoad(st.road, t);
+    st.holes.forEach((h) => poseHole(h, t));
+  }
+
+  window.Paving = { build, update };
 })();
 </script>
     <script>
@@ -3294,10 +3833,13 @@
 
   function letters(scene, L) {
     const metal = new THREE.MeshStandardMaterial({
-      color: 0x8f9298,
-      metalness: 0.55,
-      roughness: 0.42,
+      color: 0xf0e4cc,
+      metalness: 0.3,
+      roughness: 0.36,
+      emissive: 0x6b5434,
+      emissiveIntensity: 2,
     });
+    metal.userData.noGrey = true; // keeps the warm spot / cool rim colours: legible in the blue-hour opening
     const W = window.Glyphs.word("ΔΑΝΕΙΟ", {
       cap: 1.5,
       depth: 0.55,
@@ -3438,6 +3980,7 @@
       coin: heroCoin(scene),
       gold,
       hole,
+      paving: window.Paving.build(scene),
     };
   }
 
@@ -3498,10 +4041,14 @@
     poseLetters(st.words, t, B);
     poseCoin(st.coin, t);
     poseRain(st.rain, t, B, S.L.hole);
+    // the coin paves as it lands: the old pothole is gone from the fresh street behind it
+    st.hole.visible = t < B.land;
+    window.Paving.update(st.paving, t);
     const cx = t >= B.land ? S.coinX(t) : -1e9;
     const rx = window.Roller ? S.rollerX(t) : -1e9;
     st.roads.forEach((r) =>
-      r.set(r.x < cx - 1 || (t >= S.ROLL.t0 && r.x < rx - 1.5)),
+      // a main-street block turns fresh only once wholly behind the coin; Paving draws the edge under it
+      r.set(r.x + SEG / 2 < cx || (t >= S.ROLL.t0 && r.x < rx - 1.5)),
     );
     const gs = easeOutBack(seg(t, B.goldWord - 0.25, B.goldWord + 0.45));
     st.gold.g.visible = gs > 0.001;
@@ -3725,6 +4272,8 @@
   const hemi = new THREE.HemisphereLight(0xfff0dc, 0x8a6a58, 0.6);
   const fill = new THREE.DirectionalLight(0xdcd2ff, 0.38);
   const FILL_DIR = new THREE.Vector3(0.7, 0.45, 0.55).normalize();
+  const RIM_DIR = new THREE.Vector3(0.25, 0.75, -1).normalize(); // blue hour: fill becomes a back rim
+  const FILL_AT = new THREE.Vector3();
   scene.environment = window.KIT.makeEnv(renderer);
   const FXS = { mb: 1, shutter: 1 / 60, fps: 24, ...(window.REEL_FX || {}) };
   const sun = new THREE.DirectionalLight(0xffc27a, 3.1);
@@ -3818,7 +4367,7 @@
   const LR = new THREE.Vector3(),
     LU = new THREE.Vector3(),
     FOC = new THREE.Vector3();
-  function setLights(focus, radius) {
+  function setLights(focus, radius, v) {
     const r = Math.pow(2, Math.round(Math.log2(radius) * 2) / 2);
     const texel = (2 * r) / sun.shadow.mapSize.x;
     LR.crossVectors(new THREE.Vector3(0, 1, 0), KEY_DIR).normalize();
@@ -3842,10 +4391,11 @@
     });
     sun.shadow.normalBias = 0.03 + 0.012 * r;
     sun.shadow.camera.updateProjectionMatrix();
+    FILL_AT.copy(FILL_DIR).lerp(RIM_DIR, v).normalize().multiplyScalar(30);
     fill.position.set(
-      focus[0] + FILL_DIR.x * 30,
-      focus[1] + FILL_DIR.y * 30,
-      focus[2] + FILL_DIR.z * 30,
+      focus[0] + FILL_AT.x,
+      focus[1] + FILL_AT.y,
+      focus[2] + FILL_AT.z,
     );
     fill.target.position.set(...focus);
   }
@@ -3861,7 +4411,19 @@
     uHorizon: C(0xc6cbd1),
     uLow: C(0xaeb3b8),
   };
-  const VOID = C(0x050507);
+  // blue hour (the "void" acts): deep blue zenith, lighter lavender horizon, moonlit cool key
+  const NIGHT = {
+    uTop: C(0x081338),
+    uHorizon: C(0x6476b4),
+    uLow: C(0x1c2850),
+  };
+  const MOON = C(0xa9bcff),
+    HEMI_NIGHT = C(0x8399d8);
+  const KIT = window.KIT;
+  const WINDOWS = KIT.mat(0xfff1c8, { emissive: 0x7a5530, emissiveIntensity: 0.3 });
+  const BULBS = KIT.mat(0xfff1c8, { emissive: 0xffc27a, emissiveIntensity: 0.6 });
+  const WIN_DAY = C(0x7a5530),
+    WIN_NIGHT = C(0xff9a3c);
   const SUN_WARM = C(0xffc27a),
     SUN_COLD = C(0xc4cedb),
     HEMI_WARM = C(0xfff0dc),
@@ -3871,29 +4433,35 @@
   // v: void (0..1), w: warm golden hour (0 = overcast)
   function setMood(v, w) {
     for (const k of ["uTop", "uHorizon", "uLow"])
-      sky.u[k].value.copy(SKY_GREY[k]).lerp(SKY_WARM[k], w).lerp(VOID, v);
-    FOG.copy(sky.u.uHorizon.value);
+      sky.u[k].value.copy(SKY_GREY[k]).lerp(SKY_WARM[k], w).lerp(NIGHT[k], v);
+    FOG.copy(sky.u.uHorizon.value).lerp(NIGHT.uLow, 0.45 * v);
     scene.fog.color.copy(FOG);
-    scene.fog.near = lerp(140, 9, v);
-    scene.fog.far = lerp(lerp(260, 420, w), 40, v);
-    sun.intensity = lerp(1.25, 3.1, w) * (1 - v);
-    sun.color.copy(SUN_COLD).lerp(SUN_WARM, w);
-    hemi.color.copy(HEMI_COLD).lerp(HEMI_WARM, w);
-    hemi.intensity = lerp(0.85, 0.6, w) * (1 - 0.96 * v);
-    fill.intensity = 0.38 * (1 - v);
+    scene.fog.near = lerp(140, 26, v);
+    scene.fog.far = lerp(lerp(260, 420, w), 120, v);
+    sun.intensity = lerp(lerp(1.25, 3.1, w), 0.5, v);
+    sun.color.copy(SUN_COLD).lerp(SUN_WARM, w).lerp(MOON, v);
+    hemi.color.copy(HEMI_COLD).lerp(HEMI_WARM, w).lerp(HEMI_NIGHT, v);
+    hemi.intensity = lerp(lerp(0.85, 0.6, w), 0.4, v);
+    fill.intensity = lerp(0.38, 4, v);
+    fill.color.setHex(0xdcd2ff).lerp(C(0xe8f0ff), v);
     envMats.forEach(
-      (m) => (m.envMapIntensity = m.userData.envBase * (1 - 0.9 * v)),
+      (m) => (m.envMapIntensity = m.userData.envBase * (1 - 0.5 * v)),
     );
-    spot.intensity = 7 * v;
+    spot.intensity = 7.5 * v;
+    WINDOWS.emissive.copy(WIN_DAY).lerp(WIN_NIGHT, v);
+    WINDOWS.emissiveIntensity = lerp(0.3, 1.6, v);
+    BULBS.emissiveIntensity = lerp(0.6, 3, v);
   }
 
   function setSpot(t) {
     const tgt = t < 6 ? [0, 0.8, L.letters[2]] : L.hang;
-    spot.position.set(tgt[0] + 1.5, tgt[1] + 11, tgt[2] + 5);
+    const front = t < 6 ? 9 : 5; // the letters' faces need a frontal key to read
+    spot.position.set(tgt[0] + 1.5, tgt[1] + (t < 6 ? 9 : 11), tgt[2] + front);
     spot.target.position.set(...tgt);
+    spot.intensity *= t < 6 ? 1.6 : 1.3; // the ΔΑΝΕΙΟ title must read on a phone
   }
 
-  function setTint(t) {
+  function setTint(t, night) {
     const flip = t >= B.flip;
     const wr = flip
       ? lerp(0, 58, 1 - Math.pow(1 - seg(t, B.flip, B.flip + 2.6), 2.2))
@@ -3903,6 +4471,7 @@
       wave: [L.hang[0], L.hang[1], L.hang[2], wr],
       ring: flip ? 1.3 * (1 - seg(t, B.flip + 0.6, B.flip + 2.8)) : 0,
       rev: window.Hoods.reveals(t),
+      night,
     });
   }
 
@@ -3912,16 +4481,16 @@
     camera.fov = c.fov;
     camera.updateProjectionMatrix();
     camera.lookAt(...c.q);
-    setLights(c.q, Math.min(110, Math.max(6, c.focus * 0.5)));
     const v = S.voidW(t),
       w = S.warm(t);
+    setLights(c.q, Math.min(110, Math.max(6, c.focus * 0.5)), v);
     setMood(v, w);
     // keep the high drone shot clear of fog
     const hi = Math.max(0, c.p[1] - 40) * 1.6;
     scene.fog.near += hi;
     scene.fog.far += hi;
     setSpot(t);
-    setTint(t);
+    setTint(t, v);
     window.Street.update(street, t);
     window.Plaza.update(plaza, t);
     window.Hoods.update(hoods, t);
@@ -3956,9 +4525,9 @@
           sun: { ...f.sun, vis: f.sun.vis * f.w * (1 - f.v) },
           flash: window.Cam.flash(tc),
           exposure: lerp(0.92, 1.0, f.w) * S.lit(tc),
-          sat: lerp(lerp(0.62, 1.22, f.w), 0.7, f.v),
+          sat: lerp(lerp(0.62, 1.22, f.w), 1.1, f.v),
           contrast: lerp(0.62, 0.5, f.w),
-          vignette: 0.8 + 0.7 * f.v,
+          vignette: 0.8 + 0.3 * f.v,
           t: tc,
           fps: Math.min(24, FXS.fps),
         },

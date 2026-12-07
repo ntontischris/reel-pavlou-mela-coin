@@ -26,6 +26,8 @@
   const hemi = new THREE.HemisphereLight(0xfff0dc, 0x8a6a58, 0.6);
   const fill = new THREE.DirectionalLight(0xdcd2ff, 0.38);
   const FILL_DIR = new THREE.Vector3(0.7, 0.45, 0.55).normalize();
+  const RIM_DIR = new THREE.Vector3(0.25, 0.75, -1).normalize(); // blue hour: fill becomes a back rim
+  const FILL_AT = new THREE.Vector3();
   scene.environment = window.KIT.makeEnv(renderer);
   const FXS = { mb: 1, shutter: 1 / 60, fps: 24, ...(window.REEL_FX || {}) };
   const sun = new THREE.DirectionalLight(0xffc27a, 3.1);
@@ -119,7 +121,7 @@
   const LR = new THREE.Vector3(),
     LU = new THREE.Vector3(),
     FOC = new THREE.Vector3();
-  function setLights(focus, radius) {
+  function setLights(focus, radius, v) {
     const r = Math.pow(2, Math.round(Math.log2(radius) * 2) / 2);
     const texel = (2 * r) / sun.shadow.mapSize.x;
     LR.crossVectors(new THREE.Vector3(0, 1, 0), KEY_DIR).normalize();
@@ -143,10 +145,11 @@
     });
     sun.shadow.normalBias = 0.03 + 0.012 * r;
     sun.shadow.camera.updateProjectionMatrix();
+    FILL_AT.copy(FILL_DIR).lerp(RIM_DIR, v).normalize().multiplyScalar(30);
     fill.position.set(
-      focus[0] + FILL_DIR.x * 30,
-      focus[1] + FILL_DIR.y * 30,
-      focus[2] + FILL_DIR.z * 30,
+      focus[0] + FILL_AT.x,
+      focus[1] + FILL_AT.y,
+      focus[2] + FILL_AT.z,
     );
     fill.target.position.set(...focus);
   }
@@ -162,7 +165,19 @@
     uHorizon: C(0xc6cbd1),
     uLow: C(0xaeb3b8),
   };
-  const VOID = C(0x050507);
+  // blue hour (the "void" acts): deep blue zenith, lighter lavender horizon, moonlit cool key
+  const NIGHT = {
+    uTop: C(0x081338),
+    uHorizon: C(0x6476b4),
+    uLow: C(0x1c2850),
+  };
+  const MOON = C(0xa9bcff),
+    HEMI_NIGHT = C(0x8399d8);
+  const KIT = window.KIT;
+  const WINDOWS = KIT.mat(0xfff1c8, { emissive: 0x7a5530, emissiveIntensity: 0.3 });
+  const BULBS = KIT.mat(0xfff1c8, { emissive: 0xffc27a, emissiveIntensity: 0.6 });
+  const WIN_DAY = C(0x7a5530),
+    WIN_NIGHT = C(0xff9a3c);
   const SUN_WARM = C(0xffc27a),
     SUN_COLD = C(0xc4cedb),
     HEMI_WARM = C(0xfff0dc),
@@ -172,29 +187,35 @@
   // v: void (0..1), w: warm golden hour (0 = overcast)
   function setMood(v, w) {
     for (const k of ["uTop", "uHorizon", "uLow"])
-      sky.u[k].value.copy(SKY_GREY[k]).lerp(SKY_WARM[k], w).lerp(VOID, v);
-    FOG.copy(sky.u.uHorizon.value);
+      sky.u[k].value.copy(SKY_GREY[k]).lerp(SKY_WARM[k], w).lerp(NIGHT[k], v);
+    FOG.copy(sky.u.uHorizon.value).lerp(NIGHT.uLow, 0.45 * v);
     scene.fog.color.copy(FOG);
-    scene.fog.near = lerp(140, 9, v);
-    scene.fog.far = lerp(lerp(260, 420, w), 40, v);
-    sun.intensity = lerp(1.25, 3.1, w) * (1 - v);
-    sun.color.copy(SUN_COLD).lerp(SUN_WARM, w);
-    hemi.color.copy(HEMI_COLD).lerp(HEMI_WARM, w);
-    hemi.intensity = lerp(0.85, 0.6, w) * (1 - 0.96 * v);
-    fill.intensity = 0.38 * (1 - v);
+    scene.fog.near = lerp(140, 26, v);
+    scene.fog.far = lerp(lerp(260, 420, w), 120, v);
+    sun.intensity = lerp(lerp(1.25, 3.1, w), 0.5, v);
+    sun.color.copy(SUN_COLD).lerp(SUN_WARM, w).lerp(MOON, v);
+    hemi.color.copy(HEMI_COLD).lerp(HEMI_WARM, w).lerp(HEMI_NIGHT, v);
+    hemi.intensity = lerp(lerp(0.85, 0.6, w), 0.4, v);
+    fill.intensity = lerp(0.38, 4, v);
+    fill.color.setHex(0xdcd2ff).lerp(C(0xe8f0ff), v);
     envMats.forEach(
-      (m) => (m.envMapIntensity = m.userData.envBase * (1 - 0.9 * v)),
+      (m) => (m.envMapIntensity = m.userData.envBase * (1 - 0.5 * v)),
     );
-    spot.intensity = 7 * v;
+    spot.intensity = 7.5 * v;
+    WINDOWS.emissive.copy(WIN_DAY).lerp(WIN_NIGHT, v);
+    WINDOWS.emissiveIntensity = lerp(0.3, 1.6, v);
+    BULBS.emissiveIntensity = lerp(0.6, 3, v);
   }
 
   function setSpot(t) {
     const tgt = t < 6 ? [0, 0.8, L.letters[2]] : L.hang;
-    spot.position.set(tgt[0] + 1.5, tgt[1] + 11, tgt[2] + 5);
+    const front = t < 6 ? 9 : 5; // the letters' faces need a frontal key to read
+    spot.position.set(tgt[0] + 1.5, tgt[1] + (t < 6 ? 9 : 11), tgt[2] + front);
     spot.target.position.set(...tgt);
+    spot.intensity *= t < 6 ? 1.6 : 1.3; // the ΔΑΝΕΙΟ title must read on a phone
   }
 
-  function setTint(t) {
+  function setTint(t, night) {
     const flip = t >= B.flip;
     const wr = flip
       ? lerp(0, 58, 1 - Math.pow(1 - seg(t, B.flip, B.flip + 2.6), 2.2))
@@ -204,6 +225,7 @@
       wave: [L.hang[0], L.hang[1], L.hang[2], wr],
       ring: flip ? 1.3 * (1 - seg(t, B.flip + 0.6, B.flip + 2.8)) : 0,
       rev: window.Hoods.reveals(t),
+      night,
     });
   }
 
@@ -213,16 +235,16 @@
     camera.fov = c.fov;
     camera.updateProjectionMatrix();
     camera.lookAt(...c.q);
-    setLights(c.q, Math.min(110, Math.max(6, c.focus * 0.5)));
     const v = S.voidW(t),
       w = S.warm(t);
+    setLights(c.q, Math.min(110, Math.max(6, c.focus * 0.5)), v);
     setMood(v, w);
     // keep the high drone shot clear of fog
     const hi = Math.max(0, c.p[1] - 40) * 1.6;
     scene.fog.near += hi;
     scene.fog.far += hi;
     setSpot(t);
-    setTint(t);
+    setTint(t, v);
     window.Street.update(street, t);
     window.Plaza.update(plaza, t);
     window.Hoods.update(hoods, t);
@@ -257,9 +279,9 @@
           sun: { ...f.sun, vis: f.sun.vis * f.w * (1 - f.v) },
           flash: window.Cam.flash(tc),
           exposure: lerp(0.92, 1.0, f.w) * S.lit(tc),
-          sat: lerp(lerp(0.62, 1.22, f.w), 0.7, f.v),
+          sat: lerp(lerp(0.62, 1.22, f.w), 1.1, f.v),
           contrast: lerp(0.62, 0.5, f.w),
-          vignette: 0.8 + 0.7 * f.v,
+          vignette: 0.8 + 0.3 * f.v,
           t: tc,
           fps: Math.min(24, FXS.fps),
         },
