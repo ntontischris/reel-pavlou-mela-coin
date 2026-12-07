@@ -107,6 +107,95 @@
     ).userData.proto = { type: "town_tree" }; // Blender: detailed model per instance
   }
 
+  // the three kinds of work as round icons (road / slide / ball); "on" adds colour and a green tick
+  const ICONS = {
+    road(g) {
+      g.fillStyle = "#3B3537";
+      g.beginPath();
+      [[104, 34], [152, 34], [214, 222], [42, 222]].forEach(([x, y]) => g.lineTo(x, y));
+      g.fill();
+      g.fillStyle = "#FFF4E2";
+      [48, 104, 164].forEach((y, i) => g.fillRect(122 - i * 2, y, 12 + i * 4, 34 + i * 6));
+    },
+    play(g) {
+      g.lineWidth = 18;
+      g.lineCap = "round";
+      g.strokeStyle = "#33507A";
+      [62, 96].forEach((x) => (g.beginPath(), g.moveTo(x, 214), g.lineTo(x, 66), g.stroke()));
+      [104, 142, 180].forEach((y) => (g.beginPath(), g.moveTo(62, y), g.lineTo(96, y), g.stroke()));
+      g.lineWidth = 34;
+      g.strokeStyle = "#F2766B";
+      g.beginPath();
+      g.moveTo(96, 70);
+      g.bezierCurveTo(150, 80, 150, 200, 214, 206);
+      g.stroke();
+    },
+    court(g) {
+      g.fillStyle = "#F28A3C";
+      g.beginPath();
+      g.arc(128, 128, 86, 0, Math.PI * 2);
+      g.fill();
+      g.lineWidth = 9;
+      g.strokeStyle = "#3B3537";
+      g.beginPath();
+      g.moveTo(42, 128);
+      g.lineTo(214, 128);
+      g.moveTo(128, 42);
+      g.lineTo(128, 214);
+      g.moveTo(70, 64);
+      g.quadraticCurveTo(116, 128, 70, 192);
+      g.moveTo(186, 64);
+      g.quadraticCurveTo(140, 128, 186, 192);
+      g.stroke();
+    },
+  };
+  function iconTex(kind, on) {
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = 256;
+    const g = cv.getContext("2d");
+    g.fillStyle = on ? "#FFF4E2" : "#D9D2C8";
+    g.fillRect(0, 0, 256, 256);
+    g.filter = on ? "none" : "grayscale(1) opacity(0.35)";
+    ICONS[kind](g);
+    g.filter = "none";
+    if (on) {
+      g.fillStyle = "#4E9A5C";
+      g.beginPath();
+      g.arc(196, 196, 52, 0, Math.PI * 2);
+      g.fill();
+      g.lineWidth = 16;
+      g.lineCap = g.lineJoin = "round";
+      g.strokeStyle = "#FFFFFF";
+      g.beginPath();
+      g.moveTo(170, 198);
+      g.lineTo(190, 218);
+      g.lineTo(224, 176);
+      g.stroke();
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+  const iconFace = (kind, on, z) => {
+    const m = new THREE.MeshBasicMaterial({ map: iconTex(kind, on) });
+    m.userData.noGrey = true;
+    const f = new THREE.Mesh(new THREE.CircleGeometry(1.62, 40), m);
+    f.position.z = z;
+    return f;
+  };
+  // three badges sitting on the board's top edge, one per kind of work
+  function badges(W, H) {
+    return ["road", "play", "court"].map((kind, i) => {
+      const b = new THREE.Group();
+      const disc = mesh(cyl(1.9, 1.9, 0.3, 32), mat(0xf7b955), [0, 0, 0.2]);
+      disc.rotation.x = Math.PI / 2;
+      const on = iconFace(kind, true, 0.4);
+      b.add(disc, iconFace(kind, false, 0.37), on);
+      b.position.set((i - 1) * 4.4, H + 1.3, 0);
+      return { kind, b, on };
+    });
+  }
+
   // big billboard on two posts, leaning back so the overhead camera reads it
   function sign(text, p) {
     const W = 19,
@@ -136,7 +225,12 @@
     face.material.userData.noGrey = true;
     face.position.set(0, H / 2, 0.5);
     const board = new THREE.Group();
-    board.add(mesh(roundBox(W, H, 0.6, 0.25), mat(0xf7b955), [0, 0, 0]), face);
+    const icons = badges(W, H);
+    board.add(
+      mesh(roundBox(W, H, 0.6, 0.25), mat(0xf7b955), [0, 0, 0]),
+      face,
+      ...icons.map((x) => x.b),
+    );
     board.position.y = 3.4;
     board.rotation.x = -0.6;
     const posts = [-W / 3, W / 3].map((x) =>
@@ -145,7 +239,7 @@
     const g = new THREE.Group();
     g.add(board, ...posts);
     g.position.set(...p);
-    return { g, draw, text, fresh: false };
+    return { g, draw, text, icons, fresh: false };
   }
 
   const NAMES = { S: "ΣΤΑΥΡΟΥΠΟΛΗ", P: "ΠΟΛΙΧΝΗ", E: "ΕΥΚΑΡΠΙΑ" };
@@ -160,11 +254,16 @@
     });
   }
 
-  // each sign springs up when its neighbourhood starts being built and stays to the end
-  function updateSigns(list, t) {
+  // each sign springs up when its neighbourhood starts being built and stays to the end; its road / slide / ball
+  // badge ticks on when that kind of work is done there. ticks: { S: { from, road, play, court }, ... }
+  function updateSigns(list, t, ticks) {
     const B = window.Story.B;
-    const from = { S: B.play, P: B.roads, E: B.courts - 0.3 };
     list.forEach((s) => {
+      s.icons.forEach(({ kind, on }) => {
+        const k = easeOutBack(seg(t, ticks[s.h][kind], ticks[s.h][kind] + 0.35));
+        on.visible = k > 0.001;
+        on.scale.setScalar(Math.max(0.001, k));
+      });
       if (
         !s.fresh &&
         document.fonts &&
@@ -175,7 +274,7 @@
       }
       // grows on the finale so the names still read from the drone
       const grow = 1 + 0.5 * seg(t, B.finale, B.goldWord + 1);
-      const k = easeOutBack(seg(t, from[s.h], from[s.h] + 0.5)) * grow;
+      const k = easeOutBack(seg(t, ticks[s.h].from, ticks[s.h].from + 0.5)) * grow;
       s.g.visible = k > 0.001;
       s.g.scale.setScalar(Math.max(0.001, k));
     });
