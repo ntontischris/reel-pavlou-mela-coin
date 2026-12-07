@@ -71,12 +71,18 @@ def main() -> None:
         for c in ob.constraints:
             c.target = cam  # sprites face the camera
     anim.write_tint(tint_nt, g["tint"])
-    print(f"swapped {swap.swap_all(sj, objs, tint_nt)} · {time.time() - t0:.0f}s", flush=True)
+    print(
+        f"swapped {swap.swap_all(sj, objs, tint_nt)} · {time.time() - t0:.0f}s",
+        flush=True,
+    )
     look.lights(g["light"])
     look.world_shader(g["light"], g["mood"])
     dynamic = {k for k, v in g["inst"].items() if len(v) > 1}
     instances.build_static(sj, f0, mats, coll, dynamic)
-    print(f"town {town.build(sj, f0, coll, swap.toon_materials(tint_nt))} · {time.time() - t0:.0f}s", flush=True)
+    print(
+        f"town {town.build(sj, f0, coll, swap.toon_materials(tint_nt), g['cam'])} · {time.time() - t0:.0f}s",
+        flush=True,
+    )
     print(f"bound {bind_slots()} animated datablocks", flush=True)
     look.render_settings(len(g["cam"]), tuple(sj["size"]), sj["fps"], quality)
     bpy.ops.wm.save_as_mainfile(filepath=out, compress=True)
