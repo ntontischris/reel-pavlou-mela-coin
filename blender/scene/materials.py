@@ -12,6 +12,7 @@ from surfaces import BY_KIND
 
 TEX_DIR = "/content/tex"
 RING_COLOR = (1.0, 0.72, 0.3, 1.0)
+METAL_GLOW = 0.22
 
 
 def load_textures(scene_json: dict) -> dict:
@@ -54,6 +55,36 @@ def _base(nt, m: dict, first: list, images: dict):
     return out
 
 
+def _emission(nt, color, strength, name: str = ""):
+    """Emission shader output; color and strength are values or sockets."""
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.name = name or em.name
+    for name, v in (("Color", color), ("Strength", strength)):
+        if isinstance(v, (tuple, float, int)):
+            em.inputs[name].default_value = v
+        else:
+            nt.links.new(v, em.inputs[name])
+    return em.outputs[0]
+
+
+def _variation(nt, color):
+    """Painterly tone drift in world space so large flat colours never read as plastic."""
+    pos = nt.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 0.35
+    noise.inputs["Detail"].default_value = 3.0
+    nt.links.new(pos, noise.inputs["Vector"])
+    rng = nt.nodes.new("ShaderNodeMapRange")
+    rng.inputs["To Min"].default_value, rng.inputs["To Max"].default_value = 0.9, 1.07
+    nt.links.new(noise.outputs["Fac"], rng.inputs["Value"])
+    mul = nt.nodes.new("ShaderNodeMix")
+    mul.data_type, mul.blend_type = "RGBA", "MULTIPLY"
+    mul.inputs["Factor"].default_value = 1.0
+    nt.links.new(color, mul.inputs[6])
+    nt.links.new(rng.outputs["Result"], mul.inputs[7])
+    return mul.outputs[2]
+
+
 def build_material(
     m: dict, first: list, images: dict, tint: bpy.types.NodeTree
 ) -> bpy.types.Material:
@@ -66,9 +97,11 @@ def build_material(
     _base.alpha = None
     color = _base(nt, m, first, images)
     normal = None
+    unlit = m["type"] in ("MeshBasicMaterial", "SpriteMaterial", "PointsMaterial")
     if m.get("kind") in BY_KIND:
         color, normal = BY_KIND[m["kind"]](nt, color)
-    unlit = m["type"] in ("MeshBasicMaterial", "SpriteMaterial", "PointsMaterial")
+    elif not unlit and m["metal"] <= 0.5:
+        color = _variation(nt, color)
     glow = None
     if not m["noGrey"] and not unlit:
         g = nt.nodes.new("ShaderNodeGroup")
@@ -108,28 +141,29 @@ def build_material(
         nt.links.new(normal, p.inputs["Normal"])
     p.inputs["Roughness"].default_value = first[4]
     p.inputs["Metallic"].default_value = m["metal"]
-    if m["metal"] > 0.5:  # coins and metal props: polished, with a clear coat sheen
-        p.inputs["Roughness"].default_value = min(first[4], 0.22)
-        p.inputs["Metallic"].default_value = 1.0
-        p.inputs["Coat Weight"].default_value = 0.3
-        # toon gold: a little self-light in the albedo colour so it reads bright, like the reference coin
-        nt.links.new(color, p.inputs["Emission Color"])
-        p.inputs["Emission Strength"].default_value = 0.22
     p.inputs["Coat Weight"].default_value = m["clearcoat"]
     p.inputs["Coat Roughness"].default_value = 0.28
     p.inputs["Emission Color"].default_value = (*hex_rgb(first[1]), 1.0)
     p.inputs["Emission Strength"].default_value = first[2] if first[1] else 0.0
-    if glow is not None:
-        # golden ring of the colour wave rides on the emission
-        add = nt.nodes.new("ShaderNodeEmission")
-        add.inputs["Color"].default_value = RING_COLOR
-        nt.links.new(glow, add.inputs["Strength"])
+    glows = []
+    if m["metal"] > 0.5:  # metal props: polished with a clear coat, plus a toon self-light in their colour
+        p.inputs["Roughness"].default_value = min(first[4], 0.22)
+        p.inputs["Metallic"].default_value = 1.0
+        p.inputs["Coat Weight"].default_value = max(m["clearcoat"], 0.3)
+        glows.append(_emission(nt, color, METAL_GLOW, "MetalGlow"))  # own node: keyed BSDF emission can't zero it
+    else:  # soft velvet sheen: grazing edges catch the light like a painted toy
+        p.inputs["Sheen Weight"].default_value = 0.35
+        p.inputs["Sheen Roughness"].default_value = 0.45
+        p.inputs["Sheen Tint"].default_value = (1.0, 0.95, 0.88, 1.0)
+    if glow is not None:  # golden ring of the colour wave rides on the emission
+        glows.append(_emission(nt, RING_COLOR, glow))
+    shader = p.outputs[0]
+    for e in glows:
         both = nt.nodes.new("ShaderNodeAddShader")
-        nt.links.new(p.outputs[0], both.inputs[0])
-        nt.links.new(add.outputs[0], both.inputs[1])
-        nt.links.new(both.outputs[0], out.inputs["Surface"])
-    else:
-        nt.links.new(p.outputs[0], out.inputs["Surface"])
+        nt.links.new(shader, both.inputs[0])
+        nt.links.new(e, both.inputs[1])
+        shader = both.outputs[0]
+    nt.links.new(shader, out.inputs["Surface"])
     if first[3] < 0.999 or m["transparent"]:
         p.inputs["Alpha"].default_value = first[3]
         mat.surface_render_method = "BLENDED"
@@ -142,3 +176,10 @@ def build_all(scene_json: dict, frame0: dict, tint) -> dict:
         m["id"]: build_material(m, frame0["m"][m["id"]], images, tint)
         for m in scene_json["materials"]
     }
+
+
+def unglow_polished() -> None:
+    """Coins restyle themselves (assets/coin.py polish) with their own self-light: drop the generic metal glow."""
+    for mat in bpy.data.materials:
+        if mat.get("coin_polished") and mat.node_tree and "MetalGlow" in mat.node_tree.nodes:
+            mat.node_tree.nodes["MetalGlow"].inputs["Strength"].default_value = 0.0

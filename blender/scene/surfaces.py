@@ -86,7 +86,12 @@ def grass(nt, color):
     nt.links.new(n1.outputs["Fac"], ramp.inputs["Fac"])
     g = _node(nt, "ShaderNodeMapRange", **{"To Min": 0.88, "To Max": 1.08})
     nt.links.new(n2.outputs["Fac"], g.inputs["Value"])
-    col = _mul(nt, _mul(nt, color, ramp.outputs["Color"]), g.outputs["Result"])
+    lush = nt.nodes.new("ShaderNodeMix")  # pull the web's lime towards a deep, rich lawn green (refs)
+    lush.data_type = "RGBA"
+    lush.inputs["Factor"].default_value = 0.55
+    nt.links.new(color, lush.inputs[6])
+    lush.inputs[7].default_value = (0.07, 0.3, 0.03, 1)
+    col = _mul(nt, _mul(nt, lush.outputs[2], ramp.outputs["Color"]), g.outputs["Result"])
     return col, _bump(nt, n2.outputs["Fac"], 0.25, 0.01)
 
 

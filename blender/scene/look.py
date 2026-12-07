@@ -7,12 +7,20 @@ import math
 import bpy
 from mathutils import Quaternion, Vector
 
+import grade
+import materials
+from sky import build as painted_sky
 from common import C, action_for, fcurve, hex_rgb, point
 
 SENSOR_H = 24.0
-SUN_GAIN = 2.6  # three.js intensity → Blender sun strength (tuned on stills)
-FILL_GAIN = 0.9
+SUN_GAIN = 3.0  # three.js intensity → Blender sun strength (tuned on stills)
+FILL_GAIN = 0.75
 SPOT_GAIN = 900.0
+RIM_GAIN = 1.1  # camera-relative back light, follows the key's strength (off in the void act)
+RIM_COLOR = (1.0, 0.8, 0.58)
+AMBIENT_GAIN = 0.8
+KEY_CREAM = (1.0, 0.9, 0.78)  # the web's orange key pulled towards cream: golden, not sodium
+FILL_SKY = (0.55, 0.7, 1.0)  # cool sky-blue fill: warm/cool contrast between light and shade
 FSTOP_K = 40.0  # web aperture (CoC px) → f-stop; softened after the 10s sample
 
 
@@ -67,7 +75,38 @@ def _aim(ob, frames_dirs: list, act) -> None:
         fcurve(act, "rotation_quaternion", i, frames, [q[i] for q in quats])
 
 
+def _colour(key: str, c: tuple) -> tuple:
+    if key == "sun":
+        return tuple(0.7 * a + 0.3 * b for a, b in zip(c, KEY_CREAM))
+    if key == "fill":
+        return tuple(0.4 * a + 0.6 * b for a, b in zip(c, FILL_SKY))
+    return c
+
+
+def _rim(light_frames: list) -> None:
+    """Back light from behind the subject towards the camera: warm edges that lift objects off the ground."""
+    cam = bpy.context.scene.camera
+    ld = bpy.data.lights.new("rim", "SUN")
+    ld.angle, ld.use_shadow, ld.color = math.radians(8), False, RIM_COLOR
+    ld.specular_factor = 0.6
+    ob = bpy.data.objects.new("rim", ld)
+    ob.rotation_mode = "QUATERNION"
+    bpy.context.scene.collection.objects.link(ob)
+    rot = cam.animation_data.action.fcurves
+    dirs = []
+    for f, _ in light_frames:
+        q = Quaternion([rot.find("rotation_quaternion", index=i).evaluate(f) for i in range(4)])
+        fwd = q @ Vector((0, 0, -1))
+        back = Vector((-fwd.x, -fwd.y, 0.0))
+        back = back.normalized() if back.length > 0.2 else Vector((0, 1, 0))
+        dirs.append((f, back + Vector((0, 0, -0.7))))
+    _aim(ob, dirs, action_for(ob, "rim"))
+    frames = [f for f, _ in light_frames]
+    fcurve(action_for(ld, "rim_data"), "energy", 0, frames, [L["sun"]["i"] * RIM_GAIN for _, L in light_frames])
+
+
 def lights(light_frames: list) -> None:
+    _rim(light_frames)
     sc = bpy.context.scene.collection
     for key, kind, gain in (
         ("sun", "SUN", SUN_GAIN),
@@ -79,8 +118,9 @@ def lights(light_frames: list) -> None:
         ob.rotation_mode = "QUATERNION"
         sc.objects.link(ob)
         if kind == "SUN":
-            ld.angle = math.radians(2.5 if key == "sun" else 12)
+            ld.angle = math.radians(4.0 if key == "sun" else 12)
             ld.use_shadow = key == "sun"
+            ld.shadow_filter_radius = 2.0
         else:
             ld.spot_size = math.radians(2 * 18.3)
             ld.spot_blend = 0.65
@@ -103,51 +143,16 @@ def lights(light_frames: list) -> None:
                     frames,
                     [point(L[key]["p"])[i] for _, L in light_frames],
                 )
-        cols = [hex_rgb(L[key]["c"]) for _, L in light_frames]
+        cols = [_colour(key, hex_rgb(L[key]["c"])) for _, L in light_frames]
         for i in range(3):
             fcurve(dact, "color", i, frames, [c[i] for c in cols])
         fcurve(dact, "energy", 0, frames, [L[key]["i"] * gain for _, L in light_frames])
 
 
-def _sky(nt):
-    """Painted sky seen by the camera: peach horizon → blue zenith, soft noise clouds."""
-    tc = nt.nodes.new("ShaderNodeTexCoord")
-    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
-    nt.links.new(tc.outputs["Generated"], sep.inputs[0])
-    ramp = nt.nodes.new("ShaderNodeValToRGB")
-    els = ramp.color_ramp.elements  # warm hazy horizon → clear blue → deep zenith (refs)
-    els[0].position, els[0].color = 0.0, (1.0, 0.86, 0.7, 1)
-    els[1].position, els[1].color = 0.28, (0.2, 0.45, 0.88, 1)
-    mid = els.new(0.06)
-    mid.color = (0.5, 0.72, 0.97, 1)
-    nt.links.new(sep.outputs["Z"], ramp.inputs["Fac"])
-    sq = nt.nodes.new("ShaderNodeVectorMath")
-    sq.operation = "MULTIPLY"
-    sq.inputs[1].default_value = (1.0, 1.0, 4.0)  # flatten clouds into bands
-    nt.links.new(tc.outputs["Generated"], sq.inputs[0])
-    noise = nt.nodes.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = 2.2
-    noise.inputs["Detail"].default_value = 4.0
-    noise.inputs["Roughness"].default_value = 0.45
-    nt.links.new(sq.outputs[0], noise.inputs["Vector"])
-    cr = nt.nodes.new("ShaderNodeValToRGB")
-    cr.color_ramp.elements[0].position = 0.5
-    cr.color_ramp.elements[1].position = 0.64
-    nt.links.new(noise.outputs["Fac"], cr.inputs["Fac"])
-    band = nt.nodes.new("ShaderNodeMapRange")  # clouds only above the horizon
-    band.inputs["From Min"].default_value = 0.02
-    band.inputs["From Max"].default_value = 0.25
-    nt.links.new(sep.outputs["Z"], band.inputs["Value"])
-    amt = nt.nodes.new("ShaderNodeMath")
-    amt.operation = "MULTIPLY"
-    nt.links.new(cr.outputs["Color"], amt.inputs[0])
-    nt.links.new(band.outputs["Result"], amt.inputs[1])
-    mix = nt.nodes.new("ShaderNodeMix")
-    mix.data_type = "RGBA"
-    nt.links.new(amt.outputs[0], mix.inputs["Factor"])
-    nt.links.new(ramp.outputs["Color"], mix.inputs[6])
-    mix.inputs[7].default_value = (1.0, 0.97, 0.93, 1)
-    return mix.outputs[2]
+def _sun_dir(light_frames: list) -> Vector:
+    """Direction towards the key at its brightest (the warm, coloured acts)."""
+    _, L = max(light_frames, key=lambda fl: fl[1]["sun"]["i"])
+    return (Vector(point(L["sun"]["p"])) - Vector(point(L["sun"]["t"]))).normalized()
 
 
 def world_shader(light_frames: list, mood_frames: list) -> None:
@@ -162,7 +167,7 @@ def world_shader(light_frames: list, mood_frames: list) -> None:
     bg.name = "BG"
     sky = nt.nodes.new("ShaderNodeBackground")
     sky.name = "Sky"
-    sky_col = _sky(nt)
+    sky_col = painted_sky(nt, _sun_dir(light_frames))
     nt.links.new(sky_col, sky.inputs["Color"])
     # ambient = sky gradient tinted by the web hemisphere colour, so metals reflect a real sky
     hemi = nt.nodes.new("ShaderNodeRGB")
@@ -187,7 +192,7 @@ def world_shader(light_frames: list, mood_frames: list) -> None:
     for i in range(3):
         fcurve(act, 'nodes["Hemi"].outputs[0].default_value', i, frames, [c[i] for c in cols])
     lit = [1 - void[f]["v"] for f in frames]
-    fcurve(act, 'nodes["BG"].inputs[1].default_value', 0, frames, [L["hemi"]["i"] * 0.9 * k for (_, L), k in zip(light_frames, lit)])
+    fcurve(act, 'nodes["BG"].inputs[1].default_value', 0, frames, [L["hemi"]["i"] * AMBIENT_GAIN * k for (_, L), k in zip(light_frames, lit)])
     fcurve(act, 'nodes["Sky"].inputs[1].default_value', 0, frames, lit)
 
 
@@ -210,25 +215,18 @@ def render_settings(
     ee.shadow_ray_count = 2
     ee.shadow_step_count = 8
     ee.use_gtao = True
+    ee.gtao_distance = 1.2
     ee.fast_gi_method = "GLOBAL_ILLUMINATION"
+    ee.fast_gi_resolution = "2" if quality == "final" else "4"
+    ee.fast_gi_distance = 12.0
+    ee.fast_gi_ray_count = 2
+    ee.ray_tracing_method = "SCREEN"
+    ee.ray_tracing_options.trace_max_roughness = 0.4
+    ee.shadow_resolution_scale = 1.0
     sc.view_settings.view_transform = "AgX"
     sc.view_settings.look = "AgX - Punchy"
-    _grade(sc)
+    sc.view_settings.exposure = -0.3
+    grade.build(sc)
+    materials.unglow_polished()
     sc.render.image_settings.file_format = "JPEG"
     sc.render.image_settings.quality = 92
-
-
-def _grade(sc) -> None:
-    """Compositor finish: a touch more saturation and contrast (refs are rich, not hazy)."""
-    sc.use_nodes = True
-    nt = sc.node_tree
-    nt.nodes.clear()
-    rl = nt.nodes.new("CompositorNodeRLayers")
-    hs = nt.nodes.new("CompositorNodeHueSat")
-    hs.inputs["Saturation"].default_value = 1.18
-    bc = nt.nodes.new("CompositorNodeBrightContrast")
-    bc.inputs["Contrast"].default_value = 8.0
-    out = nt.nodes.new("CompositorNodeComposite")
-    nt.links.new(rl.outputs["Image"], hs.inputs["Image"])
-    nt.links.new(hs.outputs["Image"], bc.inputs["Image"])
-    nt.links.new(bc.outputs["Image"], out.inputs["Image"])
