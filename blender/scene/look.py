@@ -24,6 +24,9 @@ NIGHT_GLOW = 5.0  # blue hour: window / lantern emission boost
 KEY_CREAM = (1.0, 0.9, 0.78)  # the web's orange key pulled towards cream: golden, not sodium
 FILL_SKY = (0.55, 0.7, 1.0)  # cool sky-blue fill: warm/cool contrast between light and shade
 FSTOP_K = 40.0  # web aperture (CoC px) → f-stop; softened after the 10s sample
+TILT_K = 0.8  # aerial tilt-shift: f-stop = TILT_K / focus distance; tiny because the city is at real-world scale
+TILT_FROM, TILT_TO = 15.0, 40.0  # camera height band over which the miniature look fades in
+SUN_ELEV = 21.0  # golden hour: key light elevation in degrees (long shadows); the web keeps ~36°
 
 
 def camera(cams: list, size: tuple[int, int], view_offset_y: float) -> bpy.types.Object:
@@ -52,7 +55,7 @@ def camera(cams: list, size: tuple[int, int], view_offset_y: float) -> bpy.types
         rot.append(qb)
         lens.append(SENSOR_H / 2 / math.tan(math.radians(c["fov"]) / 2))
         focus.append(max(0.5, c["focus"]))
-        fstop.append(FSTOP_K / c["ap"] if c["ap"] > 0.5 else 64.0)  # web: DOF only above 0.5
+        fstop.append(_fstop(c))
     for i in range(3):
         fcurve(act, "location", i, frames, [v[i] for v in loc])
     for i in range(4):
@@ -61,6 +64,31 @@ def camera(cams: list, size: tuple[int, int], view_offset_y: float) -> bpy.types
     fcurve(dact, "dof.focus_distance", 0, frames, focus)
     fcurve(dact, "dof.aperture_fstop", 0, frames, fstop)
     return ob
+
+
+def _smooth(a: float, b: float, x: float) -> float:
+    t = min(1.0, max(0.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+def _fstop(c: dict) -> float:
+    """Web DOF where the web has it; from high up, a tilt-shift miniature (shallow focus on the target)."""
+    web = FSTOP_K / c["ap"] if c["ap"] > 0.5 else 64.0
+    w = _smooth(TILT_FROM, TILT_TO, c["p"][1])
+    if w <= 0:
+        return web
+    tilt = TILT_K / max(1.0, c["focus"])
+    return math.exp((1 - w) * math.log(web) + w * math.log(min(web, tilt)))
+
+
+def golden(d: Vector) -> Vector:
+    """Same azimuth, lower sun: a light direction (source → target) re-pitched to SUN_ELEV."""
+    h = Vector((d.x, d.y, 0.0))
+    if h.length < 1e-6:
+        return d
+    h.normalize()
+    e = math.radians(SUN_ELEV)
+    return (h * math.cos(e) - Vector((0, 0, math.sin(e)))) * d.length
 
 
 def _aim(ob, frames_dirs: list, act) -> None:
@@ -134,7 +162,7 @@ def lights(light_frames: list) -> None:
         for f, L in light_frames:
             l = L[key]
             p, t = Vector(point(l["p"])), Vector(point(l["t"]))
-            dirs.append((f, t - p))
+            dirs.append((f, golden(t - p) if key == "sun" else t - p))
         _aim(ob, dirs, act)
         if kind == "SPOT":
             for i in range(3):
@@ -154,7 +182,7 @@ def lights(light_frames: list) -> None:
 def _sun_dir(light_frames: list) -> Vector:
     """Direction towards the key at its brightest (the warm, coloured acts)."""
     _, L = max(light_frames, key=lambda fl: fl[1]["sun"]["i"])
-    return (Vector(point(L["sun"]["p"])) - Vector(point(L["sun"]["t"]))).normalized()
+    return -golden(Vector(point(L["sun"]["t"])) - Vector(point(L["sun"]["p"]))).normalized()
 
 
 def world_shader(light_frames: list, mood_frames: list) -> None:

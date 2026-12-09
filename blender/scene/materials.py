@@ -128,6 +128,11 @@ def build_material(
                 nt.links.new(_base.alpha, op.inputs[0])
                 nt.links.new(op.outputs[0], mix.inputs["Fac"])
             nt.links.new(tr.outputs[0], mix.inputs[1])
+            if m["type"] == "SpriteMaterial":  # glows add light like the web's additive sprites, never a flat disc
+                add = nt.nodes.new("ShaderNodeAddShader")
+                nt.links.new(nt.nodes.new("ShaderNodeBsdfTransparent").outputs[0], add.inputs[0])
+                nt.links.new(shader, add.inputs[1])
+                shader = add.outputs[0]
             nt.links.new(shader, mix.inputs[2])
             shader = mix.outputs[0]
             mat.surface_render_method = "BLENDED"

@@ -17,7 +17,7 @@
   const GOLD = 0xf7b955,
     FRESH = 0x2b2729,
     WHITE = 0xfffaf0,
-    FILL = 0xd4a414; // deep gold: reads gold, not peach, under the Blender sun
+    FILL = 0xb8820a; // deep saturated gold: the Blender sun and AgX lift it to gold, a lighter one reads peach
   const TOP = 0.05; // fresh surface height, just above the worn road's cracks and patches
 
   // geometry spanning x = 0..1 so scale.x = length from the anchor
@@ -202,7 +202,7 @@
     const c = h.fill.material;
     c.color.setHex(FILL).lerp(new THREE.Color(FRESH), cool);
     c.emissiveIntensity =
-      (0.3 + 0.5 * Math.sin(Math.PI * lift)) * (1 - cool);
+      (0.15 + 0.3 * Math.sin(Math.PI * lift)) * (1 - cool);
     c.metalness = lerp(0.3, 0, cool);
     // anticipation glow around the rim, then a ring wave out
     const w = seg(t, h.t, h.t + 0.6);
